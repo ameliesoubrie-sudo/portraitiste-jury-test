@@ -943,7 +943,10 @@ async function vueAnalyse(){
       <p>Claude analyse toutes les notes du test : profils de notation (sévère, généreux, irrégulier), critères sur lesquels les juges divergent, puis proposition de 3 tables équilibrées pour le concours.</p>
       <div style="margin-top:18px;display:flex;gap:10px;align-items:center"><button class="btn orange" id="go">Lancer une nouvelle analyse</button><span class="muted" id="st" style="font-size:13px"></span></div>
     </section>
-    ${(J.analyses||[]).filter(a => (a.contenu||"").trim()).map(a => `<div class="card"><div class="mono muted" style="font-size:12px">${new Date(a.created_at).toLocaleString("fr-FR")}</div><div class="analyse">${md(a.contenu)}</div></div>`).join("") || `<p class="muted">Aucune analyse pour l'instant. Lancez-la quand les juges auront noté plusieurs dossiers.</p>`}
+    ${(() => { const L = (J.analyses||[]).filter(a => (a.contenu||"").trim()); if (!L.length) return `<p class="muted">Aucune analyse pour l'instant. Lancez-la quand les juges auront noté plusieurs dossiers.</p>`;
+      const date = a => new Date(a.created_at).toLocaleString("fr-FR", { dateStyle:"long", timeStyle:"short" });
+      return `<div class="card"><div class="mono" style="font-size:12px;color:var(--orange)">Dernière analyse · ${date(L[0])}</div><div class="analyse">${md(L[0].contenu)}</div></div>`
+        + (L.length > 1 ? `<details class="card" style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">Analyses précédentes (${L.length-1})</summary>${L.slice(1).map(a => `<div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px"><div class="mono muted" style="font-size:12px">${date(a)}</div><div class="analyse">${md(a.contenu)}</div></div>`).join("")}</details>` : ""); })()}
   </div>`;
   $("#app").innerHTML = shell(navCourante(), "analyse", html); bindShell();
   $("#go").onclick = async () => {
