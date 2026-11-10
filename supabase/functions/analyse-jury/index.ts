@@ -152,7 +152,9 @@ Sois factuel et nuancé : signale quand le nombre de notes est trop faible pour 
     };
     const tache = (async () => {
       const [a, b] = await Promise.all([partie(PARTIE_A), partie(PARTIE_B)]);
-      await db.from("analyses").insert({ demandeur, contenu: a + "\n\n---\n\n" + b });
+      const { data: nouvelle } = await db.from("analyses").insert({ demandeur, contenu: a + "\n\n---\n\n" + b }).select("id,created_at").single();
+      // on ne garde que la dernière analyse
+      if (nouvelle) await db.from("analyses").delete().lt("created_at", nouvelle.created_at);
     })();
     // @ts-ignore EdgeRuntime est fourni par Supabase
     if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(tache); else await tache;
