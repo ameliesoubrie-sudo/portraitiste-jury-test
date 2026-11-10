@@ -32,7 +32,7 @@ Deno.serve(async (req) => {
     if (!key) return json({ error: "Clé API Claude non configurée (secret ANTHROPIC_API_KEY)" }, 500);
 
     const [{ data: juges }, { data: dossiers }, { data: photos }, { data: criteres }] = await Promise.all([
-      db.from("juges").select("id,prenom,nom,est_president,actif").eq("actif", true),
+      db.from("juges").select("id,prenom,nom,est_president,actif").eq("actif", true).not("nom", "ilike", "%(test)%"),
       db.from("dossiers").select("id,numero,note_2025"),
       db.from("photos").select("id,dossier_id,numero").not("numero", "is", null),
       db.from("criteres").select("numero,nom").order("numero"),
@@ -53,7 +53,8 @@ Deno.serve(async (req) => {
 
     // tot[j][p] = total /20 ; crit[j][p][c]
     const crit: Record<string, Record<string, Record<number, number>>> = {};
-    for (const n of notes) { if (!photo[n.photo_id]) continue; ((crit[n.juge_id] ||= {})[n.photo_id] ||= {})[n.critere] = n.valeur; }
+    const actifs = new Set(juges!.map((j) => j.id));
+    for (const n of notes) { if (!photo[n.photo_id] || !actifs.has(n.juge_id)) continue; ((crit[n.juge_id] ||= {})[n.photo_id] ||= {})[n.critere] = n.valeur; }
     const tot: Record<string, Record<string, number>> = {};
     for (const j in crit) for (const p in crit[j]) { const v = Object.values(crit[j][p]); if (v.length === 5) (tot[j] ||= {})[p] = v.reduce((a, b) => a + b, 0); }
 
@@ -104,34 +105,58 @@ Deno.serve(async (req) => {
       return { dossier: `D${String(dossierNum[p.dossier_id]).padStart(2, "0")}`, photo: p.numero, ecart: r2(max.t - min.t), plus_haut: `${max.j} ${max.t}`, plus_bas: `${min.j} ${min.t}` };
     }).filter(Boolean).sort((a, b) => b!.ecart! - a!.ecart!).slice(0, 15);
 
-    const donnees = { nb_juges_actifs: juges!.length, nb_notes: notes.length, criteres: criteres!.map((c) => c.nom), profils, accord_entre_paires: paires, par_dossier: parDossier, plus_gros_desaccords: desaccords };
+    const donnees = { nb_juges_actifs: juges!.length, nb_notes_brutes: notes.length, remarque_notes: "les notes brutes incluent des photos en cours de notation (moins de 5 critères notés), exclues des statistiques : ce n'est pas une anomalie", criteres: criteres!.map((c) => c.nom), profils, accord_entre_paires: paires, par_dossier: parDossier, plus_gros_desaccords: desaccords };
 
-    const prompt = `Tu es l'analyste du jury de la qualification "Portraitiste de France 2027" organisée par la FFPMI (Fédération Française de la Photographie et des Métiers de l'Image).
-Contexte : session TEST. Les juges ont noté des dossiers anonymes de l'édition 2025. Chaque dossier = 12 photos, chaque photo notée sur 5 critères de 0 à 4 (par demi-point), soit /20. Titres 2027 : Portraitiste de France si moyenne >= 12 sans photo < 9 ; Honneur >= 14 sans photo < 12 ; Excellence >= 16 sans photo < 12. Pour le vrai concours, le jury sera réparti en 3 tables de 5 juges (16 juges au total, dont le président du jury).
+    const PARTIE_A = `Rédige en français, pour la présidente de la fédération et le président du jury, en Markdown, UNIQUEMENT ces parties (titre principal compris) :
+# Analyse de la session test
+1. **En bref** : 4 à 6 constats clés.
+2. **Profils des juges** : tableau (juge, photos notées, moyenne, écart vs autres, profil : sévère / généreux / dans la moyenne / irrégulier) puis commentaire court sur les cas notables, y compris sur quels critères chacun s'écarte.
+3. **Critères qui divisent** : sur quels critères les juges divergent le plus, et ce que ça suggère pour le briefing du jury.
+Reste concis : 900 mots maximum.`;
+    const PARTIE_B = `Rédige en français, pour la présidente de la fédération et le président du jury, en Markdown, UNIQUEMENT ces parties, numérotées ainsi (pas de titre principal, pas d'introduction) :
+4. **Comparaison avec les résultats officiels 2025** : le jury test classe-t-il les dossiers comme le jury 2025 ? Écarts notables (tableau court des écarts les plus marqués uniquement).
+5. **Proposition de 3 tables** : 3 tables équilibrées en nombre et en sévérité (sévérité moyenne proche entre les tables, mélange de profils, éviter de regrouper les juges les plus extrêmes), avec la moyenne d'écart de chaque table. Propose que le président du jury reste hors table pour arbitrer, sauf si les données justifient autre chose. Les juges sans assez de notes sont répartis à part, en le signalant. Explique la logique en quelques lignes.
+6. **Points d'attention** pour le briefing des juges.
+Reste concis : 900 mots maximum.`;
+    const prompt = (CONSIGNE: string) => `Tu es l'analyste du jury de la qualification "Portraitiste de France 2027" organisée par la FFPMI (Fédération Française de la Photographie et des Métiers de l'Image).
+Contexte : session TEST. Les juges ont noté des dossiers anonymes de l'édition 2025. Chaque dossier = 12 photos, chaque photo notée sur 5 critères de 0 à 4 (par demi-point), soit /20. Titres 2027 : Portraitiste de France si moyenne >= 12 sans photo < 9 ; Honneur >= 14 sans photo < 12 ; Excellence >= 16 sans photo < 12. Pour le vrai concours, le jury sera réparti en 3 tables (${juges!.length} juges actifs au total, dont le président du jury). Beaucoup de juges n'ont peut-être noté qu'une partie des dossiers : tiens-en compte.
 
 Voici les statistiques calculées (JSON) :
 ${JSON.stringify(donnees)}
 
-Rédige en français une analyse claire pour la présidente de la fédération et le président du jury, en Markdown, avec ces parties :
-1. **En bref** : 4 à 6 constats clés.
-2. **Profils des juges** : tableau (juge, moyenne, écart vs autres, profil : sévère / généreux / dans la moyenne / irrégulier) puis commentaire sur les cas notables, y compris sur quels critères chacun s'écarte.
-3. **Critères qui divisent** : sur quels critères les juges divergent le plus, et ce que ça suggère pour le briefing du jury.
-4. **Comparaison avec les résultats officiels 2025** : le jury test classe-t-il les dossiers comme le jury 2025 ? Écarts notables.
-5. **Proposition de 3 tables** : 3 tables de 5 juges équilibrées (sévérité moyenne proche entre les tables, mélange de profils, éviter de regrouper les juges les plus extrêmes), avec la moyenne d'écart de chaque table. Indique où placer le 16e juge, en proposant que le président du jury reste hors table pour arbitrer, sauf si les données justifient autre chose. Explique la logique en quelques lignes.
-6. **Points d'attention** pour le briefing des juges.
+${CONSIGNE}
 Sois factuel et nuancé : signale quand le nombre de notes est trop faible pour conclure. Pas de tiret cadratin, utilise des tirets simples. Pas de formule de politesse.`;
 
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: "claude-opus-5-5", max_tokens: 6000, messages: [{ role: "user", content: prompt }] }),
-    });
-    const out = await r.json();
-    if (!r.ok) return json({ error: "Erreur API Claude : " + (out?.error?.message || r.status) }, 502);
-    const texte = (out.content || []).filter((b: { type: string }) => b.type === "text").map((b: { text: string }) => b.text).join("\n").replace(/—/g, "-");
-
-    await db.from("analyses").insert({ demandeur, contenu: texte });
-    return json({ ok: true, contenu: texte });
+    // l'analyse tourne en tâche de fond : la page interroge ensuite la table « analyses »
+    const appel = async (texteDemande: string, avecReflexion: boolean) => {
+      const corps: Record<string, unknown> = { model: "claude-opus-5-5", max_tokens: 16000, messages: [{ role: "user", content: texteDemande }] };
+      if (!avecReflexion) corps.thinking = { type: "disabled" };
+      const r = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify(corps),
+      });
+      return { r, out: await r.json() };
+    };
+    // deux demandes en parallèle (parties 1-3 et 4-6) pour rester rapide et ne pas être tronqué
+    const partie = async (consigne: string) => {
+      try {
+        let { r, out } = await appel(prompt(consigne), false);
+        if (!r.ok && r.status === 400) ({ r, out } = await appel(prompt(consigne), true));
+        if (!r.ok) return "**Partie impossible.** Erreur API Claude : " + (out?.error?.message || r.status);
+        let t = (out.content || []).filter((b: { type: string }) => b.type === "text").map((b: { text: string }) => b.text).join("\n").replace(/\u2014/g, "-").trim();
+        if (!t) return "**Partie incomplète** (" + (out.stop_reason || "réponse vide") + "). Relancez l'analyse.";
+        if (out.stop_reason === "max_tokens") t += "\n\n*Partie tronquée : relancez l'analyse si une partie manque.*";
+        return t;
+      } catch (e) { return "**Partie impossible.** " + String((e as Error)?.message || e); }
+    };
+    const tache = (async () => {
+      const [a, b] = await Promise.all([partie(PARTIE_A), partie(PARTIE_B)]);
+      await db.from("analyses").insert({ demandeur, contenu: a + "\n\n---\n\n" + b });
+    })();
+    // @ts-ignore EdgeRuntime est fourni par Supabase
+    if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(tache); else await tache;
+    return json({ ok: true, en_cours: true });
   } catch (e) {
     return json({ error: String((e as Error)?.message || e) }, 500);
   }

@@ -943,7 +943,7 @@ async function vueAnalyse(){
       <p>Claude analyse toutes les notes du test : profils de notation (sévère, généreux, irrégulier), critères sur lesquels les juges divergent, puis proposition de 3 tables équilibrées pour le concours.</p>
       <div style="margin-top:18px;display:flex;gap:10px;align-items:center"><button class="btn orange" id="go">Lancer une nouvelle analyse</button><span class="muted" id="st" style="font-size:13px"></span></div>
     </section>
-    ${(J.analyses||[]).map(a => `<div class="card"><div class="mono muted" style="font-size:12px">${new Date(a.created_at).toLocaleString("fr-FR")}</div><div class="analyse">${md(a.contenu)}</div></div>`).join("") || `<p class="muted">Aucune analyse pour l'instant. Lancez-la quand les juges auront noté plusieurs dossiers.</p>`}
+    ${(J.analyses||[]).filter(a => (a.contenu||"").trim()).map(a => `<div class="card"><div class="mono muted" style="font-size:12px">${new Date(a.created_at).toLocaleString("fr-FR")}</div><div class="analyse">${md(a.contenu)}</div></div>`).join("") || `<p class="muted">Aucune analyse pour l'instant. Lancez-la quand les juges auront noté plusieurs dossiers.</p>`}
   </div>`;
   $("#app").innerHTML = shell(navCourante(), "analyse", html); bindShell();
   $("#go").onclick = async () => {
@@ -952,7 +952,16 @@ async function vueAnalyse(){
       const { data, error } = await sb.functions.invoke("analyse-jury", { body: { code: S.code } });
       if (error) { let m = error.message; try { const b = await error.context.json(); m = b.error || m; } catch(e){} throw new Error(m); }
       if (data?.error) throw new Error(data.error);
-      vueAnalyse();
+      // l'analyse se termine en tâche de fond : on attend qu'elle apparaisse (jusqu'à 5 minutes)
+      const avant = (J.analyses||[]).length, t0 = Date.now();
+      while (Date.now() - t0 < 300000) {
+        await new Promise(r => setTimeout(r, 8000));
+        if (S.view !== "analyse") return;
+        const s = Math.round((Date.now()-t0)/1000);
+        const st = $("#st"); if (st) st.innerHTML = `<span class="spinner"></span> Claude analyse les notes (${s} s)… cela peut prendre 2 à 3 minutes, restez sur cette page.`;
+        try { const J2 = await chargerJury(); if ((J2.analyses||[]).length > avant) { toast("Analyse terminée"); return vueAnalyse(); } } catch(e){}
+      }
+      throw new Error("l'analyse prend plus de temps que prévu, rechargez la page dans quelques minutes");
     } catch(e) { $("#go").disabled = false; $("#st").textContent = ""; toast("Analyse impossible : " + e.message, true); }
   };
 }
