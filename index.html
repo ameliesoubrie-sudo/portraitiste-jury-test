@@ -94,6 +94,8 @@ input,select{font-family:inherit}
 .navarrow:hover{background:rgba(255,255,255,.18)}
 .navarrow.l{left:14px}.navarrow.r{right:14px}
 .strip{display:flex;gap:8px;padding:12px 22px 18px;overflow-x:auto}
+.tirage{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;width:min(560px,90%);aspect-ratio:3/2;border:2px dashed rgba(255,255,255,.25);border-radius:22px;color:#eee;text-align:center}
+.tirage .display{font-size:clamp(48px,8vw,96px);line-height:1;color:var(--yellow)}
 .strip button{flex:0 0 auto;width:62px;height:62px;border-radius:12px;border:2px solid transparent;background:#000 center/cover no-repeat;position:relative;opacity:.55}
 .strip button.on{border-color:var(--yellow);opacity:1}
 .strip button.done{opacity:.9}
@@ -234,8 +236,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const fmt = (n, d=2) => (n==null || isNaN(n)) ? "-" : Number(n).toFixed(d).replace(".", ",");
 // k = chemin dans le stockage Supabase (contient "/") ou, à défaut, identifiant Drive
 const STO = k => `${SUPABASE_URL}/storage/v1/object/public/photos/${k}`;
-const img = (k, w=1600) => k.includes("/") ? (w >= 1600 ? STO(k) : `${SUPABASE_URL}/storage/v1/render/image/public/photos/${k}?width=${w}&resize=contain&quality=75`) : `https://lh3.googleusercontent.com/d/${k}=w${w}`;
-const imgFallback = (k, w=1600) => k.includes("/") ? STO(k) : `https://drive.google.com/thumbnail?id=${k}&sz=w${w}`;
+const img = (k, w=1600) => !k ? "" : k.includes("/") ? (w >= 1600 ? STO(k) : `${SUPABASE_URL}/storage/v1/render/image/public/photos/${k}?width=${w}&resize=contain&quality=75`) : `https://lh3.googleusercontent.com/d/${k}=w${w}`;
+const imgFallback = (k, w=1600) => !k ? "" : k.includes("/") ? STO(k) : `https://drive.google.com/thumbnail?id=${k}&sz=w${w}`;
 function imgTag(id, w, extra=""){ return `<img src="${img(id,w)}" loading="lazy" referrerpolicy="no-referrer" onerror="if(!this.dataset.f){this.dataset.f=1;this.src='${imgFallback(id,w)}'}" ${extra}>`; }
 const pad = n => String(n).padStart(2,"0");
 
@@ -282,7 +284,7 @@ function renderLogin(msg=""){
   $("#app").innerHTML = `
   <div class="login">
     <div class="login-art">
-      <div class="tag">// Qualification FFPMI - session test du jury</div>
+      <div class="tag">// Qualification FFPMI - jugement 2027</div>
       <div>
         <h1 class="display">Portraitiste<br>de France<span class="y">2027</span></h1>
       </div>
@@ -350,7 +352,7 @@ function navJuge(){
   if (S.session.juge.president) n.push(["vue-jury","Vue du jury"],["analyse","Analyse Claude"]);
   return n;
 }
-const NAV_ADMIN = [["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["analyse","Analyse Claude"],["admin-avancement","Avancement"],["admin-classer","Classer les photos"],["admin-juges","Juges"],["admin-params","Paramètres"]];
+const NAV_ADMIN = [["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["analyse","Analyse Claude"],["admin-avancement","Avancement"],["admin-tables","Tables"],["admin-classer","Classer les photos"],["admin-juges","Juges"],["admin-params","Paramètres"],["admin-test","Résultat du test"]];
 
 function reglement(){
   const r = S.ref.regles || [];
@@ -371,7 +373,7 @@ function go(view, arg){
   const routes = {
     "charte": vueCharte, "juge-accueil": vueJugeAccueil, "noter": vueNoter, "vue-jury": vueJury, "analyse": vueAnalyse,
     "admin-resultats": vueResultats, "admin-avancement": vueAvancement, "admin-classer": vueClasser,
-    "admin-juges": vueJuges, "admin-params": vueParams
+    "admin-juges": vueJuges, "admin-params": vueParams, "admin-tables": vueTables, "admin-test": vueResultatTest
   };
   window.scrollTo(0,0);
   (routes[view] || vueJugeAccueil)(arg);
@@ -530,7 +532,8 @@ async function vueJugeAccueil(){
     <section class="hero">${motif()}
       <div class="mono muted" style="font-size:13px">Bonjour ${esc(S.session.juge.prenom)}</div>
       <h2 class="display">${faits} / ${ds.length} dossiers<br>validés</h2>
-      <p>Ouvrez un dossier, notez chacune des 12 photos sur les 5 critères. Chaque note est enregistrée dès que vous cliquez. Quand les 60 notes sont saisies, validez le dossier : il sera alors verrouillé.</p>
+      ${S.session.juge.table?`<div class="mono" style="font-size:13px;color:var(--orange);margin-bottom:6px">Table ${S.session.juge.table}</div>`:""}
+      <p>Ouvrez un dossier et notez chacun des 12 tirages, dans l'ordre, sur les 5 critères. Chaque note est enregistrée dès que vous la saisissez. Validez chaque photo, puis le dossier à la fin : il sera alors verrouillé.</p>
     </section>
     <div class="grid">${ds.map(d => {
       const cls = !d.pret ? "prep" : d.valide ? "valide" : d.nb_notes > 0 ? "cours" : "afaire";
@@ -544,7 +547,6 @@ async function vueJugeAccueil(){
       </button>`;}).join("")}</div></div>`;
   $("#app").innerHTML = shell(navJuge(), "juge-accueil", html); bindShell();
   document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => go("noter", { id: b.dataset.d }));
-  if (!S.annonceVue) { S.annonceVue = true; annonceTest(); }
 }
 
 /* ================= JUGE : NOTATION ================= */
@@ -594,7 +596,7 @@ async function vueNoter(arg){
           <span class="mono" style="margin-left:auto">${pv.size}/12 photos validées</span>
           ${(finie || D.valide)?`<button class="btn ghost sm" id="recapTop" style="color:#ddd">Récapitulatif</button>`:""}
           <button class="btn ghost sm" id="back" style="color:#ddd">Mes dossiers</button></div>
-        <div class="stage-img"><span class="load">chargement de l'image…</span>${imgTag((p.src||p.drive_id), 1920, 'id="main" onload="this.previousElementSibling.remove()"')}
+        <div class="stage-img">${(p.src||p.drive_id)?`<span class="load">chargement de l'image…</span>${imgTag((p.src||p.drive_id), 1920, 'id="main" onload="this.previousElementSibling.remove()"')}`:`<div class="tirage" id="main"><div class="mono">Dossier ${pad(D.numero)}</div><div class="display">Tirage ${p.numero}</div><div class="mono" style="opacity:.7">Notez d'après le tirage papier</div></div>`}
           ${st.idx>0?`<button class="navarrow l" id="prev">‹</button>`:""}
           ${st.idx<nbP-1 && ouverte(st.idx+1)?`<button class="navarrow r" id="next">›</button>`:""}
         </div>
@@ -607,7 +609,7 @@ async function vueNoter(arg){
         ${suj.consignes?`<details class="consignes"><summary>Consignes du sujet</summary><ul>${suj.consignes.split("\n").map(l=>`<li>${esc(l)}</li>`).join("")}</ul></details>`:""}
         ${S.ref.criteres.map((c,ci)=>{ const v = notes[p.id+"|"+c.numero];
           return `<div class="crit ${ci===st.crit && !D.valide?"actif":""}" data-ci="${ci}"><div class="ch"><i style="background:${COULEURS_CRIT[ci]}"></i>${esc(c.nom)}<span class="v">${v==null?"-":fmt(v,1)}</span></div>
-          ${ci===S.ref.criteres.length-1?`<div class="mono" style="font-size:11px;color:#9a9a9a;margin:-4px 0 6px">Pour ce test : notez la post-production uniquement</div>`:""}
+
           <div class="scale">${VALEURS.map(x=>`<button class="${x%1?"half":""} ${v===x?"on":""}" style="${v===x?`background:${COULEURS_CRIT[ci]}`:""}" data-c="${c.numero}" data-v="${x}" ${D.valide?"disabled":""}>${x%1?String(x).replace(".",","):x}</button>`).join("")}</div></div>`;}).join("")}
         ${D.valide?"":`<div class="kbd-aide mono">Au clavier : <b>←</b> <b>→</b> baisser / monter la note (départ à 2,5) · <b>↓</b> ou <b>Tab</b> critère suivant · <b>↑</b> critère précédent · <b>Entrée</b> valider la photo</div>`}
         <div class="total"><div><div class="mono" style="font-size:12px;color:#999">NOTE DE LA PHOTO</div><div class="big">${tot==null?"-":fmt(tot,1)}<small> /20</small></div></div><div class="saved" id="saved">${D.valide?"":"Enregistrement automatique"}</div></div>
@@ -615,13 +617,12 @@ async function vueNoter(arg){
       </aside></div>`;
     $("#app").innerHTML = shell(navJuge(), "", body); bindShell();
     $("#back").onclick = () => go("juge-accueil");
-    $("#main").onclick = () => lightbox((p.src||p.drive_id));
+    if (p.src||p.drive_id) $("#main").onclick = () => lightbox((p.src||p.drive_id));
     const on = (s, f) => { const b = $(s); if (b) b.onclick = f; };
     on("#prev", () => allerPhoto(st.idx-1)); on("#next", () => allerPhoto(st.idx+1)); on("#suiv", () => allerPhoto(st.idx+1));
     on("#recap", allerRecap); on("#recapTop", allerRecap); on("#vphoto", validerPhoto);
     document.querySelectorAll(".strip [data-i]").forEach(b => b.onclick = () => allerPhoto(+b.dataset.i));
     document.querySelectorAll(".scale button").forEach(b => b.onclick = () => { st.crit = S.ref.criteres.findIndex(c => c.numero === +b.dataset.c); noter(p, +b.dataset.c, +b.dataset.v); });
-    if (st.idx === 0 && st.crit === S.ref.criteres.length-1 && !D.valide && !S.avertTirage && !document.querySelector(".modal")) { S.avertTirage = true; annonceTirage(); }
   }
 
   function drawRecap(){
@@ -798,7 +799,7 @@ async function vueNoter(arg){
     if (e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) { e.preventDefault(); if (st.crit > 0) { st.crit--; draw(); } }
   };
   draw();
-  if (st.idx === 0 && !D.valide && !S.avert2025) { S.avert2025 = true; annonceDossiers2025(); }
+
 }
 
 /* ================= COMMENTAIRES DES JUGES (président et super admin) ================= */
@@ -1196,7 +1197,7 @@ async function vueParams(){
   const html = `<div class="wrap"><div class="card" style="max-width:640px"><h3>Paramètres</h3><div class="sub">Modifiables à tout moment, sans toucher au code.</div>
     <label><b>Seuil d'accès au second tour</b> (note sur 20, vide = non défini)</label>
     <div style="display:flex;gap:10px;margin:8px 0 20px"><input class="inline-in" id="s2" value="${esc(p.seuil_second_tour||"")}" placeholder="ex. 14" style="max-width:160px"><button class="btn sm" data-k="seuil_second_tour" data-i="s2">Enregistrer</button></div>
-    <label><b>Sujets affichés aux juges</b> (les dossiers test ont été réalisés selon le règlement 2025)</label>
+    <label><b>Sujets affichés aux juges</b></label>
     <div style="display:flex;gap:10px;margin:8px 0 20px"><select class="inline-in" id="sj" style="max-width:260px"><option value="2025" ${p.sujets_test==="2025"?"selected":""}>Sujets 2025 (dossiers test)</option><option value="2027" ${p.sujets_test!=="2025"?"selected":""}>Sujets 2027</option></select><button class="btn sm" data-k="sujets_test" data-i="sj">Enregistrer</button></div>
     <label><b>Seuil d'alerte « grosse disparité »</b> (écart en points sur une photo /20)</label>
     <div style="display:flex;gap:10px;margin:8px 0 0"><input class="inline-in" id="se" value="${esc(p.seuil_ecart||"4")}" style="max-width:160px"><button class="btn sm" data-k="seuil_ecart" data-i="se">Enregistrer</button></div>
@@ -1205,6 +1206,52 @@ async function vueParams(){
   document.querySelectorAll("[data-k]").forEach(b => b.onclick = async () => {
     try { await rpc("pdf_admin_param", { p_code:S.code, p_cle:b.dataset.k, p_valeur:$("#"+b.dataset.i).value.trim().replace(",", ".") }); toast("Enregistré"); } catch(e){ toast(e.message, true); }
   });
+}
+
+/* ================= TABLES DU JURY ================= */
+async function vueTables(){
+  attente("admin-tables");
+  let T; try { T = await rpc("pdf_admin_tables", { p_code:S.code }); } catch(e) { toast(e.message, true); return; }
+  const sel = (type, id, v) => `<select class="inline-in" data-${type}="${id}" style="padding:6px 8px;width:auto">
+    <option value="" ${v==null?"selected":""}>${type==="j"?"Hors table":"-"}</option>${[1,2,3].map(n=>`<option value="${n}" ${v===n?"selected":""}>Table ${n}</option>`).join("")}</select>`;
+  const nbJ = n => T.juges.filter(j => j.actif && j.table === n).length, nbD = n => T.dossiers.filter(d => d.table === n).length;
+  const html = `<div class="wrap">
+    <div class="stats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px">
+      ${[1,2,3].map(n=>`<div class="stat" style="background:#fff;border:1px solid var(--line)"><div class="k">Table ${n}</div><div class="l">${nbJ(n)} juge${nbJ(n)>1?"s":""} · ${nbD(n)} dossier${nbD(n)>1?"s":""}</div></div>`).join("")}
+      <div class="stat" style="background:#fff;border:1px solid var(--line)"><div class="k">${T.dossiers.filter(d=>d.table==null).length}</div><div class="l">dossiers sans table</div></div>
+    </div>
+    <div class="card"><h3>Juges</h3><div class="sub">Un juge ne voit que les dossiers de sa table. Un juge « hors table » (le président du jury) voit tous les dossiers.</div>
+      <div class="scroll"><table><tbody>${T.juges.filter(j=>j.actif).map(j=>`<tr><td>${esc(j.nom)}${j.president?' <span class="muted">(président)</span>':""}</td><td class="n">${sel("j", j.id, j.table)}</td></tr>`).join("")}</tbody></table></div>
+    </div>
+    <div class="card" style="margin-top:18px"><h3>Dossiers (${T.dossiers.length})</h3>
+      <div class="sub">La répartition automatique attribue les dossiers dans l'ordre des numéros : 1, 2, 3, 1, 2, 3… Vous pouvez ensuite changer un dossier à la main.</div>
+      <div style="margin:12px 0"><button class="btn orange" id="repartir" ${T.dossiers.length?"":"disabled"}>Répartir automatiquement en 3 tables</button></div>
+      ${T.dossiers.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px">${T.dossiers.map(d=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:10px;padding:6px 10px"><span class="mono"><b>${pad(d.numero)}</b>${d.candidat?` <span class="muted" style="font-size:11px">· cand. ${esc(d.candidat)}</span>`:""}</span>${sel("d", d.id, d.table)}</div>`).join("")}</div>` : `<p class="muted">Aucun dossier pour l'instant : les dossiers apparaîtront ici une fois les candidats importés.</p>`}
+    </div></div>`;
+  $("#app").innerHTML = shell(NAV_ADMIN, "admin-tables", html); bindShell();
+  const val = v => v === "" ? null : Number(v);
+  document.querySelectorAll("[data-j]").forEach(x => x.onchange = async () => { try { await rpc("pdf_admin_table_juge", { p_code:S.code, p_juge:x.dataset.j, p_table:val(x.value) }); toast("Table enregistrée"); } catch(e){ toast(e.message, true); } });
+  document.querySelectorAll("[data-d]").forEach(x => x.onchange = async () => { try { await rpc("pdf_admin_table_dossier", { p_code:S.code, p_dossier:x.dataset.d, p_table:val(x.value) }); toast("Table enregistrée"); } catch(e){ toast(e.message, true); } });
+  const r = $("#repartir"); if (r) r.onclick = async () => {
+    if (!await confirmer("Répartir les dossiers ?", "<p>Tous les dossiers seront répartis automatiquement entre les 3 tables. Les attributions faites à la main seront remplacées.</p>", "Répartir")) return;
+    try { const n = await rpc("pdf_admin_repartir", { p_code:S.code }); toast(n + " dossiers répartis"); vueTables(); } catch(e){ toast(e.message, true); }
+  };
+}
+
+/* ================= RÉSULTAT DU TEST (archive) ================= */
+async function vueResultatTest(){
+  attente("admin-test");
+  let A; try { A = await rpc("pdf_archive_test", { p_code:S.code }); } catch(e) { toast(e.message, true); return; }
+  const juges = (A?.donnees?.juges || []);
+  const html = `<div class="wrap">
+    <section class="hero" style="margin-bottom:18px"><div class="mono muted" style="font-size:13px">Archive · session test de novembre 2026</div>
+      <h2 class="display" style="margin-top:14px">Résultat du test</h2>
+      <p>${A ? `17 dossiers de l'édition 2025 notés en ligne. ${Number(A.donnees.nb_notes).toLocaleString("fr-FR")} notes et ${A.donnees.nb_dossiers_valides} dossiers validés au total. Synthèse rédigée par Claude le ${new Date(A.donnees.analyse_du).toLocaleString("fr-FR",{dateStyle:"long",timeStyle:"short"})}.` : "Aucune archive."}</p></section>
+    ${A ? `<div class="card"><div class="analyse">${md(A.contenu)}</div></div>
+    <div class="card" style="margin-top:18px"><h3>Participation des juges au test</h3><div class="scroll"><table><thead><tr><th>Juge</th><th class="n">Notes</th><th class="n">Dossiers validés</th></tr></thead>
+      <tbody>${juges.map(j=>`<tr><td>${esc(j.juge)}</td><td class="n mono">${j.notes}</td><td class="n mono">${j.dossiers_valides}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
+  </div>`;
+  $("#app").innerHTML = shell(NAV_ADMIN, "admin-test", html); bindShell();
 }
 
 /* ================= DÉMARRAGE ================= */
