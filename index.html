@@ -352,7 +352,7 @@ function navJuge(){
   if (S.session.juge.president) n.push(["vue-jury","Vue du jury"],["analyse","Analyse Claude"]);
   return n;
 }
-const NAV_ADMIN = [["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["analyse","Analyse Claude"],["admin-avancement","Avancement"],["admin-tables","Tables"],["admin-classer","Classer les photos"],["admin-juges","Juges"],["admin-params","Paramètres"],["admin-test","Résultat du test"]];
+const NAV_ADMIN = [["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["analyse","Analyse Claude"],["admin-avancement","Avancement"],["admin-tables","Tables"],["admin-classer","Classer les photos"],["admin-juges","Juges"],["admin-mails","Mails candidats"],["admin-params","Paramètres"],["admin-test","Résultat du test"]];
 
 function reglement(){
   const r = S.ref.regles || [];
@@ -373,7 +373,7 @@ function go(view, arg){
   const routes = {
     "charte": vueCharte, "juge-accueil": vueJugeAccueil, "noter": vueNoter, "vue-jury": vueJury, "analyse": vueAnalyse,
     "admin-resultats": vueResultats, "admin-avancement": vueAvancement, "admin-classer": vueClasser,
-    "admin-juges": vueJuges, "admin-params": vueParams, "admin-tables": vueTables, "admin-test": vueResultatTest
+    "admin-juges": vueJuges, "admin-params": vueParams, "admin-tables": vueTables, "admin-mails": vueMails, "admin-test": vueResultatTest
   };
   window.scrollTo(0,0);
   (routes[view] || vueJugeAccueil)(arg);
@@ -1236,6 +1236,76 @@ async function vueTables(){
     if (!await confirmer("Répartir les dossiers ?", "<p>Tous les dossiers seront répartis automatiquement entre les 3 tables. Les attributions faites à la main seront remplacées.</p>", "Répartir")) return;
     try { const n = await rpc("pdf_admin_repartir", { p_code:S.code }); toast(n + " dossiers répartis"); vueTables(); } catch(e){ toast(e.message, true); }
   };
+}
+
+/* ================= MAILS DE RÉSULTATS AUX CANDIDATS ================= */
+async function appelMails(body){
+  const { data, error } = await sb.functions.invoke("mails-resultats", { body: { code: S.code, ...body } });
+  if (error) { let m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch(e){} throw new Error(m); }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+async function vueMails(){
+  attente("admin-mails");
+  let M; try { M = await rpc("pdf_admin_mails", { p_code:S.code }); } catch(e) { toast(e.message, true); return; }
+  const P = M.parametres || {}, D = M.dossiers || [];
+  const dateLocale = v => { if (!v) return ""; const d = new Date(v); if (isNaN(d)) return ""; const z = n => String(n).padStart(2,"0"); return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
+  const nbEnv = D.filter(d => d.envoye).length, nbSans = D.filter(d => !d.email).length, nbDisq = D.filter(d => d.disqualifie).length;
+  const html = `<div class="wrap">
+    <section class="hero" style="margin-bottom:18px"><div class="mono muted" style="font-size:13px">Annonce des résultats</div>
+      <h2 class="display" style="margin-top:14px">Mails aux candidats</h2>
+      <p>Chaque candidat reçoit un mail selon son résultat : titre obtenu, non admis ou disqualifié, avec le détail de ses notes. Les mails partent de <b>${esc(P.mail_expediteur||"")}</b> à la date programmée, signés par ${esc(P.president_jury||"")} (Président du jury) et ${esc(P.presidente_nationale||"")} (Présidente nationale FFPMI).</p></section>
+    <div class="stats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px">
+      <div class="stat" style="background:#fff;border:1px solid var(--line)"><div class="k">${D.length}</div><div class="l">candidats</div></div>
+      <div class="stat" style="background:#fff;border:1px solid var(--line)"><div class="k">${nbEnv}</div><div class="l">mails envoyés</div></div>
+      <div class="stat" style="background:#fff;border:1px solid var(--line)"><div class="k">${nbSans}</div><div class="l">sans adresse mail</div></div>
+      <div class="stat" style="background:#fff;border:1px solid var(--line)"><div class="k">${nbDisq}</div><div class="l">disqualifiés</div></div>
+    </div>
+    <div class="card"><h3>Date d'envoi</h3><div class="sub">Le lundi matin qui suit la remise des prix. À l'heure dite, les mails partent tout seuls (vérification toutes les 15 minutes). Laissez vide tant que la date n'est pas fixée.</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><input type="datetime-local" class="inline-in" id="quand" value="${dateLocale(P.mail_date_envoi)}" style="max-width:260px">
+        <button class="btn sm" id="okQuand">Enregistrer</button><button class="btn ghost sm" id="vide">Annuler la programmation</button></div>
+      <div class="mono" style="font-size:12px;margin-top:10px;color:var(--orange)">${P.mail_date_envoi ? "Envoi programmé le " + new Date(P.mail_date_envoi).toLocaleString("fr-FR",{dateStyle:"full",timeStyle:"short"}) : "Aucun envoi programmé"}</div>
+    </div>
+    <div class="card" style="margin-top:18px"><h3>Modèles de mails</h3><div class="sub">Mots remplacés automatiquement : {prenom}, {nom}, {numero}, {moyenne}, {titre}, {motif} (disqualification), {distinctions} (Major et prix). Mettez un mot entre **deux étoiles** pour l'écrire en gras. Le tableau des notes et les signatures sont ajoutés sous le texte.</div>
+      ${(M.modeles||[]).map(m => `<details style="margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:12px 16px"><summary style="cursor:pointer;font-weight:700">${esc(m.libelle)}</summary>
+        <label style="display:block;margin-top:12px;font-size:13px"><b>Objet</b></label><input class="inline-in" data-sujet="${m.type}" value="${esc(m.sujet)}" style="width:100%;margin-top:6px">
+        <label style="display:block;margin-top:12px;font-size:13px"><b>Texte</b></label><textarea data-corps="${m.type}" rows="16" style="width:100%;margin-top:6px;padding:12px;border-radius:12px;border:1px solid var(--line);font:inherit;font-size:14px;line-height:1.5">${esc(m.corps)}</textarea>
+        <div style="margin-top:10px"><button class="btn sm" data-save="${m.type}">Enregistrer ce modèle</button></div></details>`).join("")}
+    </div>
+    <div class="card" style="margin-top:18px"><h3>Aperçu et mail test</h3><div class="sub">Choisissez un candidat pour voir exactement le mail qu'il recevra, puis envoyez-le à votre adresse pour vérifier.</div>
+      ${D.length ? `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><select class="inline-in" id="cand" style="max-width:360px">${D.map(d=>`<option value="${d.id}">${pad(d.numero)}${d.candidat?" · "+esc(d.candidat):""} · ${esc([d.prenom,d.nom].filter(Boolean).join(" "))}</option>`).join("")}</select>
+        <button class="btn sm" id="voir">Voir l'aperçu</button><input class="inline-in" id="adrTest" placeholder="adresse du mail test" value="amelie.soubrie@ffpmi.eu" style="max-width:260px"><button class="btn sm" id="test">Envoyer un test</button></div>
+        <div id="apercu" style="margin-top:14px"></div>` : `<p class="muted" style="margin-top:10px">Disponible une fois les candidats importés.</p>`}
+    </div>
+    <div class="card" style="margin-top:18px"><h3>Disqualifications</h3><div class="sub">Un candidat disqualifié reçoit le modèle « Disqualifiés » avec le motif indiqué (par exemple : vous n'étiez pas en mesure de fournir le fichier RAW d'une de vos images, comme demandé).</div>
+      ${D.length ? `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><select class="inline-in" id="dqCand" style="max-width:360px">${D.map(d=>`<option value="${d.id}">${pad(d.numero)} · ${esc([d.prenom,d.nom].filter(Boolean).join(" "))}${d.disqualifie?" (disqualifié)":""}</option>`).join("")}</select>
+        <input class="inline-in" id="dqMotif" placeholder="motif" style="flex:1;min-width:240px"><button class="btn sm orange" id="dqOui">Disqualifier</button><button class="btn ghost sm" id="dqNon">Lever</button></div>
+        ${nbDisq ? `<ul style="margin-top:12px">${D.filter(d=>d.disqualifie).map(d=>`<li>${pad(d.numero)} · ${esc([d.prenom,d.nom].filter(Boolean).join(" "))} : ${esc(d.motif||"")}</li>`).join("")}</ul>` : ""}` : `<p class="muted" style="margin-top:10px">Disponible une fois les candidats importés.</p>`}
+    </div>
+    <div class="card" style="margin-top:18px"><h3>Envoi</h3><div class="sub">Les mails déjà envoyés ne repartent jamais une seconde fois. Les candidats sans adresse ou dont le dossier n'est pas entièrement noté sont mis de côté.</div>
+      <div style="margin-top:12px"><button class="btn orange" id="maintenant" ${D.length?"":"disabled"}>Envoyer maintenant tous les mails en attente</button></div>
+      ${(M.envois||[]).length ? `<div class="scroll" style="margin-top:14px"><table><thead><tr><th>Date</th><th>Adresse</th><th>Type</th><th>Statut</th></tr></thead><tbody>${M.envois.map(e=>`<tr><td class="mono" style="font-size:12px">${new Date(e.created_at).toLocaleString("fr-FR")}</td><td>${esc(e.email)}${e.test?' <span class="muted">(test)</span>':""}</td><td>${esc(e.type)}</td><td>${e.statut==="envoye"?"✓ envoyé":`<span style="color:var(--orange)">erreur : ${esc(e.erreur||"")}</span>`}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    </div></div>`;
+  $("#app").innerHTML = shell(NAV_ADMIN, "admin-mails", html); bindShell();
+  const param = async (cle, v) => { await rpc("pdf_admin_param", { p_code:S.code, p_cle:cle, p_valeur:v }); };
+  $("#okQuand").onclick = async () => { const v = $("#quand").value; if (!v) return toast("Choisissez une date", true); try { await param("mail_date_envoi", new Date(v).toISOString()); toast("Envoi programmé"); vueMails(); } catch(e){ toast(e.message, true); } };
+  $("#vide").onclick = async () => { try { await param("mail_date_envoi", ""); toast("Programmation annulée"); vueMails(); } catch(e){ toast(e.message, true); } };
+  document.querySelectorAll("[data-save]").forEach(b => b.onclick = async () => { const t = b.dataset.save;
+    try { await rpc("pdf_admin_modele", { p_code:S.code, p_type:t, p_sujet:$(`[data-sujet="${t}"]`).value, p_corps:$(`[data-corps="${t}"]`).value.replace(/\u2014/g,"-") }); toast("Modèle enregistré"); } catch(e){ toast(e.message, true); } });
+  const voir = $("#voir"); if (voir) voir.onclick = async () => {
+    $("#apercu").innerHTML = `<p class="muted"><span class="spinner"></span> Préparation de l'aperçu…</p>`;
+    try { const a = await appelMails({ mode:"apercu", dossier_id:$("#cand").value });
+      $("#apercu").innerHTML = `<div class="mono" style="font-size:12px;margin-bottom:8px">À : ${esc(a.email||"(pas d'adresse)")} · Objet : ${esc(a.sujet)} · Modèle : ${esc(a.type)}${a.complet?"":' · <span style="color:var(--orange)">dossier pas encore entièrement noté</span>'}</div><iframe id="ifr" style="width:100%;height:720px;border:1px solid var(--line);border-radius:14px;background:#fff"></iframe>`;
+      $("#ifr").srcdoc = a.html; } catch(e){ $("#apercu").innerHTML = ""; toast(e.message, true); } };
+  const test = $("#test"); if (test) test.onclick = async () => { test.disabled = true;
+    try { await appelMails({ mode:"test", dossier_id:$("#cand").value, email_test:$("#adrTest").value }); toast("Mail test envoyé"); vueMails(); } catch(e){ toast(e.message, true); } finally { test.disabled = false; } };
+  const dq = async oui => { try { await rpc("pdf_admin_disqualifier", { p_code:S.code, p_dossier:$("#dqCand").value, p_disqualifie:oui, p_motif:$("#dqMotif").value }); toast(oui?"Candidat disqualifié":"Disqualification levée"); vueMails(); } catch(e){ toast(e.message, true); } };
+  if ($("#dqOui")) { $("#dqOui").onclick = () => { if (!$("#dqMotif").value.trim()) return toast("Indiquez le motif", true); dq(true); }; $("#dqNon").onclick = () => dq(false); }
+  const go2 = $("#maintenant"); if (go2) go2.onclick = async () => {
+    if (!await confirmer("Envoyer les mails maintenant ?", `<p>Tous les mails en attente partent immédiatement de ${esc(P.mail_expediteur||"")}. Ceux déjà envoyés ne repartent pas.</p>`, "Envoyer")) return;
+    go2.disabled = true; go2.innerHTML = `<span class="spinner"></span> Envoi en cours…`;
+    try { const r = await appelMails({ mode:"envoyer" }); toast(`${r.envoyes} envoyés, ${r.erreurs} erreurs, ${r.ignores} mis de côté`); } catch(e){ toast(e.message, true); }
+    vueMails(); };
 }
 
 /* ================= RÉSULTAT DU TEST (archive) ================= */
