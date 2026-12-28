@@ -160,6 +160,7 @@ td.n,th.n{text-align:right;font-family:"Space Mono",monospace}
 .pill.vko{background:#d32f2f;color:#fff}.pill.vok{background:#2e7d32;color:#fff}
 .card.verif{padding:16px 18px;margin-bottom:14px;border:2px solid var(--line)}.card.verif.vko{border-color:#e57373}.card.verif.vok{border-color:#81c784}
 .vmotif{background:#fdecea;color:#b71c1c;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:8px}
+.vmotif.info{background:#fff4e0;color:#8a5300}
 .vfait{background:#e8f5e9;color:#1b5e20;border-radius:10px;padding:10px 12px;font-size:14px}
 .vcoche{display:flex;gap:10px;align-items:center;font-weight:700;font-size:15px;cursor:pointer}.vcoche input{width:20px;height:20px}
 .thumb .vide{aspect-ratio:3/2;display:flex;align-items:center;justify-content:center;text-align:center;background:#f3f3f3;color:#999;font-size:12px;border-radius:8px}
@@ -1111,7 +1112,7 @@ async function vueClasser(dossierId){
         <div>
           ${d ? `<div class="card verif ${v.verifie?"vok":etat(d)==="ko"?"vko":""}">
             <div style="font-size:18px;font-weight:800;margin-bottom:6px">Dossier ${d.numero}</div>
-            ${v.motif ? `<div class="vmotif">⚠ ${esc(v.motif)}</div>` : ""}
+            ${v.motif ? `<div class="vmotif ${v.a_verifier?"":"info"}">⚠ ${esc(v.motif)}</div>` : ""}
             ${vides.length ? `<div class="vmotif">⚠ Pas d'image pour : ${vides.join(", ")}. Les juges noteront ces photos d'après le tirage papier.</div>` : ""}
             ${cf && !v.motif && cf.remarque ? `<div style="font-size:13px;margin-bottom:8px">✦ Remarque de Claude : ${esc(cf.remarque)}</div>` : ""}
             ${v.verifie
