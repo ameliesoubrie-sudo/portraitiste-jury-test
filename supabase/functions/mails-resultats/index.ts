@@ -48,20 +48,17 @@ Deno.serve(async (req) => {
       db.from(P.sujets_test === "2025" ? "sujets_2025" : "sujets").select("numero,intitule"),
       db.from("modeles_mails").select("type,sujet,corps"),
     ]);
-    const notes: { photo_id: string; critere: number; valeur: number; tour: number }[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data } = await db.from("notes").select("photo_id,critere,valeur,tour").order("photo_id").order("juge_id").order("critere").order("tour").range(from, from + 999);
-      if (!data?.length) break;
-      notes.push(...data.map((n) => ({ ...n, valeur: Number(n.valeur) })));
-      if (data.length < 1000) break;
-    }
+    // moyennes par photo, critère et jugement, calculées dans la base (une seule requête, même avec des centaines de milliers de notes)
+    const { data: moyennes, error: errMoy } = await db.rpc("_moyennes_notes");
+    if (errMoy) throw errMoy;
+    const notes = ((moyennes || []) as { p: string; c: number; t: number; m: number }[]).map((x) => ({ photo_id: x.p, critere: x.c, tour: Number(x.t), valeur: Number(x.m) }));
     // deuxième jugement : pour un dossier rejugé qui a des notes du 2e jugement, seules celles-ci comptent
     const dossierDe: Record<string, string> = {}; for (const p of photos) dossierDe[p.id] = p.dossier_id;
     const rejuges = new Set(((dossiers || []) as { id: string; tour2?: boolean }[]).filter((d) => d.tour2).map((d) => d.id));
-    const avecT2 = new Set<string>(); for (const n of notes) if (Number(n.tour) === 2) avecT2.add(dossierDe[n.photo_id]);
+    const avecT2 = new Set<string>(); for (const n of notes) if (n.tour === 2) avecT2.add(dossierDe[n.photo_id]);
     const tourRetenu = (photoId: string) => { const d = dossierDe[photoId]; return rejuges.has(d) && avecT2.has(d) ? 2 : 1; };
     const parPhotoCrit: Record<string, Record<number, number[]>> = {};
-    for (const n of notes) { if ((Number(n.tour) || 1) !== tourRetenu(n.photo_id)) continue; ((parPhotoCrit[n.photo_id] ||= {})[n.critere] ||= []).push(n.valeur); }
+    for (const n of notes) { if ((n.tour || 1) !== tourRetenu(n.photo_id)) continue; ((parPhotoCrit[n.photo_id] ||= {})[n.critere] ||= []).push(n.valeur); }
 
     const res: Record<string, { lignes: { numero: number; sujet: string; crit: (number | null)[]; total: number | null }[]; moyenne: number | null; min: number | null; m18: number | null; m912: number | null; titre: string | null }> = {};
     for (const d of (dossiers || []) as Dossier[]) {

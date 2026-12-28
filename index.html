@@ -853,11 +853,10 @@ function calculs(J0, mode="final"){
   const J = filtrerTour(J0, mode);
   const photosByD = {}; J.photos.forEach(p => (photosByD[p.dossier_id] ||= []).push(p));
   const pt = {}; // pt[juge][photo] = total /20 si 5 notes
-  const cnt = {};
-  J.notes.forEach(n => { ((cnt[n.j] ||= {})[n.p] ||= []).push(Number(n.v)); });
-  for (const j in cnt) for (const p in cnt[j]) if (cnt[j][p].length === 5) (pt[j] ||= {})[p] = cnt[j][p].reduce((a,b)=>a+b,0);
+  // J.notes arrive déjà regroupé par juge et par photo : s = somme des critères notés, n = nombre de critères notés
+  J.notes.forEach(n => { if (Number(n.n) === 5) (pt[n.j] ||= {})[n.p] = Number(n.s); });
   const photoParId = {}; J.photos.forEach(p => photoParId[p.id] = p);
-  const nbParJD = {}; J.notes.forEach(n => { const p = photoParId[n.p]; if(!p) return; const k=n.j+"|"+p.dossier_id; nbParJD[k]=(nbParJD[k]||0)+1; });
+  const nbParJD = {}; J.notes.forEach(n => { const p = photoParId[n.p]; if(!p) return; const k=n.j+"|"+p.dossier_id; nbParJD[k]=(nbParJD[k]||0)+Number(n.n); });
   const valid = new Set(J.validations.map(v => v.j + "|" + v.d));
   const juges = J.juges.filter(j => j.actif !== false);
   // note jury par photo
@@ -1258,17 +1257,44 @@ async function vueParams(){
   let J; try { J = await chargerJury(); } catch(e) { toast(e.message, true); return; }
   const p = J.parametres || {};
   const html = `<div class="wrap"><div class="card" style="max-width:640px"><h3>Paramètres</h3><div class="sub">Modifiables à tout moment, sans toucher au code.</div>
-    <label><b>Seuil d'accès au second tour</b> (note sur 20, vide = non défini)</label>
+    <label><b>Seuil du deuxième jugement</b> (moyenne sur 20 au premier jugement à partir de laquelle un dossier est rejugé)</label>
     <div style="display:flex;gap:10px;margin:8px 0 20px"><input class="inline-in" id="s2" value="${esc(p.seuil_second_tour||"")}" placeholder="ex. 14" style="max-width:160px"><button class="btn sm" data-k="seuil_second_tour" data-i="s2">Enregistrer</button></div>
     <label><b>Sujets affichés aux juges</b></label>
     <div style="display:flex;gap:10px;margin:8px 0 20px"><select class="inline-in" id="sj" style="max-width:260px"><option value="2025" ${p.sujets_test==="2025"?"selected":""}>Sujets 2025 (dossiers test)</option><option value="2027" ${p.sujets_test!=="2025"?"selected":""}>Sujets 2027</option></select><button class="btn sm" data-k="sujets_test" data-i="sj">Enregistrer</button></div>
     <label><b>Seuil d'alerte « grosse disparité »</b> (écart en points sur une photo /20)</label>
     <div style="display:flex;gap:10px;margin:8px 0 0"><input class="inline-in" id="se" value="${esc(p.seuil_ecart||"4")}" style="max-width:160px"><button class="btn sm" data-k="seuil_ecart" data-i="se">Enregistrer</button></div>
+  </div>
+  <div class="card" style="max-width:640px;margin-top:18px"><h3>Sauvegardes automatiques</h3>
+    <div class="sub">Toutes les notes, validations, commentaires, dossiers et juges sont exportés automatiquement <b>toutes les 2 heures</b>, jour et nuit, dans un espace privé. Les 150 dernières sauvegardes sont gardées (12 jours et demi). En plus, Supabase fait sa propre sauvegarde complète de la base chaque jour.</div>
+    <div id="sauv" class="muted" style="margin-top:10px"><span class="spinner"></span> Chargement…</div>
   </div></div>`;
   $("#app").innerHTML = shell(NAV_ADMIN, "admin-params", html); bindShell();
   document.querySelectorAll("[data-k]").forEach(b => b.onclick = async () => {
     try { await rpc("pdf_admin_param", { p_code:S.code, p_cle:b.dataset.k, p_valeur:$("#"+b.dataset.i).value.trim().replace(",", ".") }); toast("Enregistré"); } catch(e){ toast(e.message, true); }
   });
+  afficherSauvegardes();
+}
+async function appelSauvegarde(body){
+  const { data, error } = await sb.functions.invoke("sauvegarde", { body: { code: S.code, ...body } });
+  if (error) { let m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch(e){} throw new Error(m); }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+async function afficherSauvegardes(){
+  const z = $("#sauv"); if (!z) return;
+  let L; try { L = await appelSauvegarde({ action:"liste" }); } catch(e) { z.textContent = "Liste indisponible : " + e.message; return; }
+  const F = L.fichiers || [];
+  const date = n => { const m = n.match(/(\d{4})-(\d{2})-(\d{2})_(\d{2})h(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]} à ${m[4]}h${m[5]}` : n; };
+  const taille = o => o > 1048576 ? fmt(o/1048576,1)+" Mo" : Math.max(1, Math.round(o/1024))+" Ko";
+  z.className = "";
+  z.innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+      <b>${F.length ? `Dernière sauvegarde : ${date(F[0].nom)}` : "Aucune sauvegarde pour l'instant"}</b>
+      <button class="btn sm orange" id="sauvNow">Sauvegarder maintenant</button></div>
+    ${F.length ? `<div class="scroll" style="max-height:260px;overflow-y:auto"><table><tbody>${F.map(f => `<tr><td>${date(f.nom)}</td><td class="n muted">${taille(f.taille)}</td><td class="n"><button class="btn ghost sm" data-dl="${esc(f.nom)}">Télécharger</button></td></tr>`).join("")}</tbody></table></div>` : ""}`;
+  $("#sauvNow").onclick = async () => { const b = $("#sauvNow"); b.disabled = true; b.textContent = "Sauvegarde en cours…";
+    try { await appelSauvegarde({ action:"sauvegarder" }); toast("Sauvegarde faite"); afficherSauvegardes(); } catch(e){ toast(e.message, true); b.disabled = false; b.textContent = "Sauvegarder maintenant"; } };
+  z.querySelectorAll("[data-dl]").forEach(b => b.onclick = async () => {
+    try { const r = await appelSauvegarde({ action:"lien", nom:b.dataset.dl }); location.href = r.url; } catch(e){ toast(e.message, true); } });
 }
 
 /* ================= ADMIN : DEUXIÈME JUGEMENT ================= */
