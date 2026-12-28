@@ -62,6 +62,17 @@ input,select{font-family:inherit}
 .top nav button.on{background:#fff;color:var(--ink)}
 .top .who{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:13px;white-space:nowrap}
 .top .who b{color:var(--teal)}
+.layout{display:grid;grid-template-columns:236px minmax(0,1fr);align-items:start}
+.side{position:sticky;top:var(--toph,62px);height:calc(100vh - var(--toph,62px));overflow-y:auto;background:var(--ink);padding:14px 12px 30px;display:flex;flex-direction:column;gap:2px;box-sizing:border-box}
+.side .grp{font-family:"Space Mono",monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--teal);padding:16px 14px 6px}
+.side .grp:first-child{padding-top:6px}
+.side button{text-align:left;background:transparent;color:#d8d2c9;border:0;padding:10px 14px;border-radius:10px;font-weight:600;font-size:14px;width:100%}
+.side button:hover:not(.on){background:rgba(255,255,255,.08);color:#fff}
+.side button.on{background:#fff;color:var(--ink)}
+.main{min-width:0}
+.etapes{counter-reset:e;list-style:none;padding:0;margin:14px 0 0}
+.etapes li{counter-increment:e;position:relative;padding:0 0 16px 46px}
+.etapes li::before{content:counter(e);position:absolute;left:0;top:-2px;width:30px;height:30px;border-radius:9px;background:var(--ink);color:#fff;font-weight:700;display:grid;place-items:center;font-size:14px}
 .wrap{max-width:1320px;margin:0 auto;padding:34px 26px 80px}
 .hero{position:relative;overflow:hidden;border-radius:28px;background:#fff;border:1px solid var(--line);padding:34px 38px;margin-bottom:28px}
 .hero h2{font-size:clamp(40px,5vw,72px);margin:0}
@@ -234,6 +245,7 @@ td.n,th.n{text-align:right;font-family:"Space Mono",monospace}
   .top{flex-wrap:wrap;padding:10px 16px;position:static;gap:10px}.top nav{margin-left:0}.top .brand .display{font-size:22px}.top .who{margin-left:0;flex-wrap:wrap;white-space:normal}
   .panel{top:0}.stage-top{flex-wrap:wrap}
   .wrap{padding:22px 14px 60px}
+  .layout{grid-template-columns:1fr}.side{position:static;height:auto;flex-direction:row;overflow-x:auto;padding:8px 10px;gap:4px}.side .grp{display:none}.side button{width:auto;white-space:nowrap}
 }
 </style>
 </head>
@@ -350,27 +362,28 @@ function logout(){
 
 /* ================= CADRE ================= */
 function shell(navItems, active, body){
-  const s = S.session;
+  const s = S.session, side = navItems.length > 3;
   const who = s.role === "admin" ? `Super admin · ${esc(s.nom||"")}` : s.role === "admin_simple" ? `Admin · ${esc(s.admin.nom)}` : `${esc(s.juge.prenom)} ${esc(s.juge.nom)}${s.juge.president ? " <b>· Président du jury</b>" : ""}`;
   return `
   <header class="top">
     <div class="brand"><img src="${LOGO}" alt="FFPMI"><div class="display">Portraitiste de France <span>2027</span></div></div>
-    <nav>${navItems.map(([k,l]) => `<button data-go="${k}" class="${k===active?"on":""}">${l}</button>`).join("")}</nav>
+    ${side ? "" : `<nav>${navItems.map(([k,l]) => `<button data-go="${k}" class="${k===active?"on":""}">${l}</button>`).join("")}</nav>`}
     <div class="who">${who}<button class="btn ghost sm" id="regl">Règlement</button><button class="btn ghost sm" id="out">Quitter</button></div>
   </header>
-  ${body}`;
+  ${side ? `<div class="layout"><aside class="side">${navItems.map(([k,l]) => k.startsWith("#") ? `<div class="grp">${l}</div>` : `<button data-go="${k}" class="${k===active?"on":""}">${l}</button>`).join("")}</aside><main class="main">${body}</main></div>` : body}`;
 }
 function bindShell(){
   document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
   $("#out").onclick = logout;
   $("#regl").onclick = reglement;
+  const h = document.querySelector("header.top"); if (h) document.documentElement.style.setProperty("--toph", h.offsetHeight + "px");
 }
 function navJuge(){
   const n = [["juge-accueil","Mes dossiers"]];
   if (S.session.juge.president) n.push(["vue-jury","Vue du jury"],["analyse","Analyse Claude"]);
   return n;
 }
-const NAV_ADMIN = [["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["analyse","Analyse Claude"],["admin-avancement","Avancement"],["admin-tour2","Deuxième jugement"],["admin-tables","Tables"],["admin-classer","Vérifier les dossiers"],["admin-juges","Juges"],["admin-mails","Mails candidats"],["admin-params","Paramètres"],["admin-test","Résultat du test"]];
+const NAV_ADMIN = [["#j","Jugement"],["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["analyse","Analyse Claude"],["admin-avancement","Avancement"],["admin-tour2","Deuxième jugement"],["#p","Préparation"],["admin-tables","Tables"],["admin-classer","Vérifier les dossiers"],["admin-juges","Juges"],["#a","Après le jugement"],["admin-mails","Mails candidats"],["#r","Réglages"],["admin-params","Paramètres"],["admin-sauvegarde","Sauvegarde"],["admin-test","Résultat du test"]];
 
 function reglement(){
   const r = S.ref.regles || [];
@@ -391,7 +404,7 @@ function go(view, arg){
   const routes = {
     "charte": vueCharte, "juge-accueil": vueJugeAccueil, "noter": vueNoter, "vue-jury": vueJury, "analyse": vueAnalyse,
     "admin-resultats": vueResultats, "admin-avancement": vueAvancement, "admin-classer": vueClasser,
-    "admin-juges": vueJuges, "admin-params": vueParams, "admin-tables": vueTables, "admin-mails": vueMails, "admin-test": vueResultatTest, "admin-tour2": vueTour2
+    "admin-juges": vueJuges, "admin-params": vueParams, "admin-tables": vueTables, "admin-mails": vueMails, "admin-test": vueResultatTest, "admin-tour2": vueTour2, "admin-sauvegarde": vueSauvegarde
   };
   window.scrollTo(0,0);
   (routes[view] || vueJugeAccueil)(arg);
@@ -1264,14 +1277,40 @@ async function vueParams(){
     <label><b>Seuil d'alerte « grosse disparité »</b> (écart en points sur une photo /20)</label>
     <div style="display:flex;gap:10px;margin:8px 0 0"><input class="inline-in" id="se" value="${esc(p.seuil_ecart||"4")}" style="max-width:160px"><button class="btn sm" data-k="seuil_ecart" data-i="se">Enregistrer</button></div>
   </div>
-  <div class="card" style="max-width:640px;margin-top:18px"><h3>Sauvegardes automatiques</h3>
-    <div class="sub">Toutes les notes, validations, commentaires, dossiers et juges sont exportés automatiquement <b>toutes les 2 heures</b>, jour et nuit, dans un espace privé. Les 150 dernières sauvegardes sont gardées (12 jours et demi). En plus, Supabase fait sa propre sauvegarde complète de la base chaque jour.</div>
-    <div id="sauv" class="muted" style="margin-top:10px"><span class="spinner"></span> Chargement…</div>
+  <div class="card" style="max-width:640px;margin-top:18px"><h3>Sauvegardes</h3>
+    <div class="sub">Tout le fonctionnement des sauvegardes est expliqué dans le menu <b>Sauvegarde</b>.</div>
+    <button class="btn sm" data-go="admin-sauvegarde" style="margin-top:10px">Ouvrir la page Sauvegarde</button>
   </div></div>`;
   $("#app").innerHTML = shell(NAV_ADMIN, "admin-params", html); bindShell();
   document.querySelectorAll("[data-k]").forEach(b => b.onclick = async () => {
     try { await rpc("pdf_admin_param", { p_code:S.code, p_cle:b.dataset.k, p_valeur:$("#"+b.dataset.i).value.trim().replace(",", ".") }); toast("Enregistré"); } catch(e){ toast(e.message, true); }
   });
+}
+function vueSauvegarde(){
+  const html = `<div class="wrap" style="max-width:900px">
+  <div class="card"><h3>Sauvegarde de la base</h3>
+    <div class="sub">Chaque note est enregistrée en direct, puis recopiée à trois endroits différents. Même en cas de panne, d'erreur de manipulation ou de suppression, on peut tout retrouver.</div>
+    <ol class="etapes">
+      <li><b>Les notes sont enregistrées en direct.</b> Chaque note saisie par un juge part immédiatement dans la base (Supabase, serveur à Paris). Rien n'est gardé seulement sur la tablette ou l'ordinateur du juge.</li>
+      <li><b>Une copie complète toutes les 2 heures, jour et nuit.</b> La base est exportée automatiquement aux heures impaires (1h07, 3h07, 5h07… 23h07) dans un espace privé, accessible seulement avec un code super admin. Les 150 dernières copies sont gardées, soit environ 12 jours et demi. La liste est juste en dessous : on peut en télécharger une ou en faire une tout de suite.</li>
+      <li><b>Une copie dans la Dropbox d'Amélie, tous les jours à 13h et à 19h.</b> Le fichier arrive dans le dossier <b>FFPMI › Portraitiste de France 2027 › Sauvegardes jugement</b>. C'est la copie de secours, rangée en dehors de l'appli.</li>
+      <li><b>La sauvegarde de Supabase.</b> En plus, Supabase sauvegarde toute la base chaque nuit et garde ces copies 7 jours.</li>
+    </ol>
+  </div>
+  <div class="card" style="margin-top:18px"><h3>Ce que contient une sauvegarde</h3>
+    <div class="sub">Un fichier compressé (.json.gz) qui contient : toutes les notes, critère par critère et photo par photo, pour le 1er et le 2e jugement ; les validations des juges ; les commentaires ; les dossiers et l'ordre des photos ; la liste des juges et leurs tables ; les chartes signées ; les paramètres.<br><br>Par sécurité, il ne contient <b>ni les codes des juges ni les codes admin</b> : un fichier qui circulerait ne permet pas d'entrer dans l'appli. Les photos elles-mêmes ne sont pas dedans, elles restent dans leur propre espace de stockage.</div>
+  </div>
+  <div class="card" style="margin-top:18px"><h3>En cas de problème</h3>
+    <ol class="etapes">
+      <li><b>Ne rien supprimer et ne pas refaire de saisies en double.</b> Noter l'heure à laquelle le problème a été vu.</li>
+      <li><b>Repérer la dernière bonne sauvegarde</b> dans la liste ci-dessous (ou dans la Dropbox), juste avant l'heure du problème.</li>
+      <li><b>Prévenir Amélie.</b> Elle fait recharger les notes à partir de ce fichier. Les notes saisies après la sauvegarde sont à ressaisir par les juges concernés, l'écran Avancement montre lesquels.</li>
+    </ol>
+  </div>
+  <div class="card" style="margin-top:18px"><h3>Les sauvegardes disponibles</h3>
+    <div id="sauv" class="muted" style="margin-top:6px"><span class="spinner"></span> Chargement…</div>
+  </div></div>`;
+  $("#app").innerHTML = shell(NAV_ADMIN, "admin-sauvegarde", html); bindShell();
   afficherSauvegardes();
 }
 async function appelSauvegarde(body){
