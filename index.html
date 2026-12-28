@@ -71,6 +71,13 @@ input,select{font-family:inherit}
 .side button:hover:not(.on){background:rgba(255,255,255,.08);color:#fff}
 .side button.on{background:#fff;color:var(--ink)}
 .main{min-width:0}
+.side-bas{margin-top:auto;padding-top:18px}
+.side-bas button{background:var(--yellow);color:var(--ink);text-align:center;font-weight:700}
+.side-bas button:hover:not(.on){background:#ffc24f;color:var(--ink)}
+.apercu-bar{position:sticky;top:var(--toph,62px);z-index:19;background:var(--yellow);color:var(--ink);display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 26px;font-size:13px}
+.apercu-bar .tabsel{display:flex;align-items:center;gap:6px;margin-left:auto}
+.apercu-bar .tabsel button{border:1px solid var(--ink);background:transparent;border-radius:8px;padding:4px 10px;font-weight:700;font-size:12px}
+.apercu-bar .tabsel button.on{background:var(--ink);color:#fff}
 .etapes{counter-reset:e;list-style:none;padding:0;margin:14px 0 0}
 .etapes li{counter-increment:e;position:relative;padding:0 0 16px 46px}
 .etapes li::before{content:counter(e);position:absolute;left:0;top:-2px;width:30px;height:30px;border-radius:9px;background:var(--ink);color:#fff;font-weight:700;display:grid;place-items:center;font-size:14px}
@@ -304,6 +311,7 @@ function lightbox(id){
   document.body.appendChild(l);
 }
 async function rpc(fn, args){
+  if (S.apercu) { const r = await rpcApercu(fn, args); if (r !== undefined) return r; }
   const { data, error } = await sb.rpc(fn, args);
   if (error) throw new Error(error.message);
   return data;
@@ -361,6 +369,46 @@ function logout(){
   renderLogin();
 }
 
+/* ================= APERÇU JUGE (super admin) ================= */
+// Rien n'est enregistré : les notes et validations restent dans la page le temps de l'aperçu.
+function locApercu(id){ return S.apercu.local[id] ||= { notes:{}, pv:new Set(), com:null, valide:false }; }
+async function rpcApercu(fn, a){
+  const base = async (args) => { const { data, error } = await sb.rpc("pdf_admin_apercu", { p_code:S.code, ...args }); if (error) throw new Error(error.message); return data; };
+  if (fn === "pdf_juge_dossiers") {
+    const ds = await base({ p_action:"dossiers", p_table:S.apercu.table });
+    return ds.map(d => { const L = S.apercu.local[d.id]; return L ? { ...d, nb_notes:Object.keys(L.notes).length, valide:L.valide } : d; });
+  }
+  if (fn === "pdf_juge_dossier") {
+    const D = await base({ p_action:"dossier", p_dossier:a.p_dossier }); const L = locApercu(a.p_dossier);
+    D.notes = Object.entries(L.notes).map(([k,v]) => { const [photo_id, critere] = k.split("|"); return { photo_id, critere:Number(critere), valeur:v }; });
+    D.photos_validees = [...L.pv]; D.commentaire = L.com; D.valide = L.valide;
+    return D;
+  }
+  if (fn === "pdf_noter") { const L = locApercu(S.apercu.dossier); L.notes[a.p_photo + "|" + a.p_critere] = a.p_valeur; return null; }
+  if (fn === "pdf_valider_photo") { locApercu(S.apercu.dossier).pv.add(a.p_photo); return null; }
+  if (fn === "pdf_commenter") { locApercu(a.p_dossier).com = a.p_texte; return null; }
+  if (fn === "pdf_valider") { locApercu(a.p_dossier).valide = true; return null; }
+  return undefined;
+}
+function entrerApercu(table){
+  const admin = S.apercu ? S.apercu.admin : S.session;
+  const local = S.apercu ? S.apercu.local : {};
+  S.apercu = { admin, table, local, photos:{}, dossier:null };
+  S.session = { role:"juge", tour:admin.tour, juge:{ prenom:(admin.nom||"").split(" ")[0], nom:"", president:false, table, charte_signee:true } };
+  go("juge-accueil");
+}
+function sortirApercu(){
+  S.session = S.apercu.admin; S.apercu = null;
+  go("admin-resultats");
+}
+function barreApercu(){
+  if (!S.apercu) return "";
+  const t = S.apercu.table;
+  return `<div class="apercu-bar"><b>APERÇU JUGE</b><span>Vous voyez l'appli comme un juge. Rien n'est enregistré : les notes saisies ici s'effacent en sortant.</span>
+    <span class="tabsel">${S.session.tour===2?"<b>Deuxième jugement</b>":`Table : ${[[null,"Toutes"],[1,"1"],[2,"2"],[3,"3"]].map(([v,l]) => `<button data-tab="${v??""}" class="${t===v?"on":""}">${l}</button>`).join("")}`}</span>
+    <button class="btn sm" id="sortirApercu">Revenir à l'admin</button></div>`;
+}
+
 /* ================= CADRE ================= */
 function shell(navItems, active, body){
   const s = S.session, side = navItems.length > 3;
@@ -371,11 +419,15 @@ function shell(navItems, active, body){
     ${side ? "" : `<nav>${navItems.map(([k,l]) => `<button data-go="${k}" class="${k===active?"on":""}">${l}</button>`).join("")}</nav>`}
     <div class="who">${who}<button class="btn ghost sm" id="regl">Règlement</button><button class="btn ghost sm" id="out">Quitter</button></div>
   </header>
-  ${side ? `<div class="layout"><aside class="side">${navItems.map(([k,l]) => k.startsWith("#") ? `<div class="grp">${l}</div>` : `<button data-go="${k}" class="${k===active?"on":""}">${l}</button>`).join("")}</aside><main class="main">${body}</main></div>` : body}`;
+  ${barreApercu()}
+  ${side ? `<div class="layout"><aside class="side">${navItems.map(([k,l]) => k.startsWith("#") ? `<div class="grp">${l}</div>` : `<button data-go="${k}" class="${k===active?"on":""}">${l}</button>`).join("")}${s.role==="admin"?`<div class="side-bas"><button id="apercuJuge">Voir l'appli comme un juge</button></div>`:""}</aside><main class="main">${body}</main></div>` : body}`;
 }
 function bindShell(){
   document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
-  $("#out").onclick = logout;
+  $("#out").onclick = S.apercu ? sortirApercu : logout;
+  if ($("#apercuJuge")) $("#apercuJuge").onclick = () => entrerApercu(null);
+  if ($("#sortirApercu")) $("#sortirApercu").onclick = sortirApercu;
+  document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => entrerApercu(b.dataset.tab ? Number(b.dataset.tab) : null));
   $("#regl").onclick = reglement;
   const h = document.querySelector("header.top"); if (h) document.documentElement.style.setProperty("--toph", h.offsetHeight + "px");
 }
@@ -589,6 +641,7 @@ async function vueNoter(arg){
   $("#app").innerHTML = shell(navJuge(), "", `<div class="room"><div class="stage"><div class="stage-top mono"><span class="spinner"></span> Ouverture du dossier…</div></div></div>`); bindShell();
   let D;
   try { D = await rpc("pdf_juge_dossier", { p_code: S.code, p_dossier: arg.id }); } catch(e) { toast(e.message, true); return go("juge-accueil"); }
+  if (S.apercu) S.apercu.dossier = arg.id;
   const notes = {};
   (D.notes||[]).forEach(n => notes[n.photo_id + "|" + n.critere] = Number(n.valeur));
   const pv = new Set(D.photos_validees || []);
