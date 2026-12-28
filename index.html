@@ -163,6 +163,7 @@ td.n,th.n{text-align:right;font-family:"Space Mono",monospace}
 .vfait{background:#e8f5e9;color:#1b5e20;border-radius:10px;padding:10px 12px;font-size:14px}
 .vcoche{display:flex;gap:10px;align-items:center;font-weight:700;font-size:15px;cursor:pointer}.vcoche input{width:20px;height:20px}
 .thumb .vide{aspect-ratio:3/2;display:flex;align-items:center;justify-content:center;text-align:center;background:#f3f3f3;color:#999;font-size:12px;border-radius:8px}
+.classer .dlist{position:sticky;top:76px;max-height:calc(100vh - 96px);overflow-y:auto;padding-right:6px;align-self:start}
 .dlist button{display:flex;width:100%;align-items:center;justify-content:space-between;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:8px;font-weight:600;text-align:left}
 .dlist button.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink) inset}
 .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
@@ -224,6 +225,7 @@ td.n,th.n{text-align:right;font-family:"Space Mono",monospace}
   .room{grid-template-columns:1fr}.panel{position:static;max-height:none;border-left:0;border-top:1px solid var(--darkline)}
   .stage-img img{max-height:62vh}
   .classer{grid-template-columns:1fr}
+  .classer .dlist{position:static;max-height:40vh}
   .top{flex-wrap:wrap;padding:10px 16px;position:static;gap:10px}.top nav{margin-left:0}.top .brand .display{font-size:22px}.top .who{margin-left:0;flex-wrap:wrap;white-space:normal}
   .panel{top:0}.stage-top{flex-wrap:wrap}
   .wrap{padding:22px 14px 60px}
@@ -1124,8 +1126,12 @@ async function vueClasser(dossierId){
             <span class="badge ${p.planche?"pl":p.numero?"":"none"}">${p.planche?"Planche":p.numero?p.numero:"?"}</span>${p.src||p.drive_id?`<button class="zoom" data-z="${(p.src||p.drive_id)}">Agrandir</button>`:""}</div>`).join("")}</div>
         </div>
       </div></div>`;
+    const dl0 = document.querySelector(".classer .dlist"), keep = dl0 ? dl0.scrollTop : null, wy = window.scrollY;
     $("#app").innerHTML = shell(NAV_ADMIN, "admin-classer", html); bindShell();
-    document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { st.d = b.dataset.d; st.sel = null; draw(); window.scrollTo({top:0}); });
+    const dl = document.querySelector(".classer .dlist");
+    if (dl && keep !== null) { dl.scrollTop = keep; window.scrollTo({top:wy}); }
+    if (st.voir) { st.voir = false; const c = document.querySelector(".classer"); if (c) window.scrollTo({top: Math.max(0, c.getBoundingClientRect().top + window.scrollY - 70)}); }
+    document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { st.d = b.dataset.d; st.sel = null; st.voir = true; draw(); });
     document.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { st.f = b.dataset.f; const l = ds.filter(x => st.f==="tous" || etat(x)===st.f); if (l.length && !l.some(x=>x.id===st.d)) { st.d = l[0].id; st.sel = null; } draw(); });
     const cb = $("#vok"), bv = $("#valider");
     if (cb) cb.onchange = () => { bv.disabled = !cb.checked; };
