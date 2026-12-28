@@ -173,8 +173,12 @@ td.n,th.n{text-align:right;font-family:"Space Mono",monospace}
 .thumb.sel{border-color:var(--orange)}
 .thumb .badge{position:absolute;left:8px;top:8px;background:var(--ink);color:#fff;font-family:"Space Mono",monospace;font-weight:700;font-size:13px;border-radius:8px;padding:2px 8px}
 .thumb .badge.pl{background:var(--brown)}
+.thumb .suj{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.72);color:#fff;font-size:11px;line-height:1.25;padding:5px 8px}
+.ordre ol{margin:8px 0 0;padding-left:22px;columns:2;column-gap:24px;font-size:13px}.ordre li{margin:2px 0}
+@media(max-width:700px){.ordre ol{columns:1}}
+
 .thumb .badge.none{background:rgba(255,255,255,.85);color:var(--muted)}
-.thumb .zoom{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;border:0;border-radius:8px;font-size:12px;padding:4px 8px}
+.thumb .zoom{position:absolute;right:6px;top:6px;background:rgba(0,0,0,.6);color:#fff;border:0;border-radius:8px;font-size:12px;padding:4px 8px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
 .chips button{min-width:42px;height:40px;border-radius:10px;border:1.5px solid var(--ink);background:#fff;font-family:"Space Mono",monospace;font-weight:700}
 .chips button.used{background:#efe9df;color:#a39c92;border-color:#d8d0c4}
@@ -1064,6 +1068,7 @@ async function vueAvancement(){
 }
 
 /* ================= ADMIN : CLASSER LES PHOTOS ================= */
+const SUJ27 = ["Femme enceinte seule","Deux enfants dont un de moins de 2 ans","Deux personnes de plus de 70 ans","Groupe ou famille de 5 personnes","Corporate, regard vers l'objectif","Portrait libre créatif","Portrait libre créatif","Portrait libre créatif","Couple ou mariés, libre","Couple ou mariés, libre","Couple ou mariés en extérieur, debout, en pied","Couple ou mariés en extérieur, debout, en pied"];
 async function vueClasser(dossierId){
   attente("admin-classer");
   let A, J; try { [A, J] = await Promise.all([rpc("pdf_admin_donnees", { p_code:S.code }), chargerJury()]); } catch(e) { toast(e.message, true); return; }
@@ -1118,12 +1123,14 @@ async function vueClasser(dossierId){
           </div>` : ""}
           <div class="card" style="padding:16px 18px">
             <b>${sel ? "Photo sélectionnée : choisissez son numéro" : "Pour corriger : cliquez sur une photo, puis sur son numéro"}</b>
-            <div class="chips">${Array.from({length:12},(_,i)=>i+1).map(n=>`<button data-n="${n}" class="${used.has(n)&&(!sel||sel.numero!==n)?"used":""}" ${sel?"":"disabled"}>${n}</button>`).join("")}
+            <div class="chips">${Array.from({length:12},(_,i)=>i+1).map(n=>`<button data-n="${n}" title="${esc(SUJ27[n-1])}" class="${used.has(n)&&(!sel||sel.numero!==n)?"used":""}" ${sel?"":"disabled"}>${n}</button>`).join("")}
               <button class="pl" data-n="P" ${sel?"":"disabled"}>Planche</button><button class="rm" data-n="X" ${sel?"":"disabled"}>Retirer</button></div>
             <div class="muted" style="font-size:12px">Numéros manquants : ${Array.from({length:12},(_,i)=>i+1).filter(n=>!used.has(n)).join(", ") || "aucun"}</div>
           </div>
+          <details class="card ordre" open style="padding:14px 18px"><summary><b>Ordre demandé par le règlement 2027</b></summary>
+            <ol>${SUJ27.map(t=>`<li>${esc(t)}</li>`).join("")}</ol></details>
           <div class="thumbs">${ps.slice().sort((a,b)=>(b.planche-a.planche)||((a.numero||99)-(b.numero||99))).map(p => `<div class="thumb ${p.id===st.sel?"sel":""}" data-p="${p.id}">${p.src||p.drive_id ? imgTag((p.src||p.drive_id), 500) : `<div class="vide">Pas d'image<br>(tirage papier)</div>`}
-            <span class="badge ${p.planche?"pl":p.numero?"":"none"}">${p.planche?"Planche":p.numero?p.numero:"?"}</span>${p.src||p.drive_id?`<button class="zoom" data-z="${(p.src||p.drive_id)}">Agrandir</button>`:""}</div>`).join("")}</div>
+            <span class="badge ${p.planche?"pl":p.numero?"":"none"}">${p.planche?"Planche":p.numero?p.numero:"?"}</span>${p.numero&&!p.planche?`<span class="suj">${esc(SUJ27[p.numero-1]||"")}</span>`:""}${p.src||p.drive_id?`<button class="zoom" data-z="${(p.src||p.drive_id)}">Agrandir</button>`:""}</div>`).join("")}</div>
         </div>
       </div></div>`;
     const dl0 = document.querySelector(".classer .dlist"), keep = dl0 ? dl0.scrollTop : null, wy = window.scrollY;
