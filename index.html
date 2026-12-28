@@ -370,7 +370,7 @@ function navJuge(){
   if (S.session.juge.president) n.push(["vue-jury","Vue du jury"],["analyse","Analyse Claude"]);
   return n;
 }
-const NAV_ADMIN = [["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["analyse","Analyse Claude"],["admin-avancement","Avancement"],["admin-tables","Tables"],["admin-classer","Vérifier les dossiers"],["admin-juges","Juges"],["admin-mails","Mails candidats"],["admin-params","Paramètres"],["admin-test","Résultat du test"]];
+const NAV_ADMIN = [["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["analyse","Analyse Claude"],["admin-avancement","Avancement"],["admin-tour2","Deuxième jugement"],["admin-tables","Tables"],["admin-classer","Vérifier les dossiers"],["admin-juges","Juges"],["admin-mails","Mails candidats"],["admin-params","Paramètres"],["admin-test","Résultat du test"]];
 
 function reglement(){
   const r = S.ref.regles || [];
@@ -391,7 +391,7 @@ function go(view, arg){
   const routes = {
     "charte": vueCharte, "juge-accueil": vueJugeAccueil, "noter": vueNoter, "vue-jury": vueJury, "analyse": vueAnalyse,
     "admin-resultats": vueResultats, "admin-avancement": vueAvancement, "admin-classer": vueClasser,
-    "admin-juges": vueJuges, "admin-params": vueParams, "admin-tables": vueTables, "admin-mails": vueMails, "admin-test": vueResultatTest
+    "admin-juges": vueJuges, "admin-params": vueParams, "admin-tables": vueTables, "admin-mails": vueMails, "admin-test": vueResultatTest, "admin-tour2": vueTour2
   };
   window.scrollTo(0,0);
   (routes[view] || vueJugeAccueil)(arg);
@@ -546,11 +546,14 @@ async function vueJugeAccueil(){
   let ds;
   try { ds = await rpc("pdf_juge_dossiers", { p_code: S.code }); } catch(e) { toast(e.message, true); return; }
   const faits = ds.filter(d => d.valide).length;
+  const tour2 = ds.length ? ds[0].tour === 2 : false;
   const html = `<div class="wrap">
     <section class="hero">${motif()}
       <div class="mono muted" style="font-size:13px">Bonjour ${esc(S.session.juge.prenom)}</div>
+      ${tour2?`<div class="mono" style="font-size:14px;color:var(--orange);margin:6px 0;font-weight:700">DEUXIÈME JUGEMENT · tous les juges</div>`:""}
       <h2 class="display">${faits} / ${ds.length} dossiers<br>validés</h2>
-      ${S.session.juge.table?`<div class="mono" style="font-size:13px;color:var(--orange);margin-bottom:6px">Table ${S.session.juge.table}</div>`:""}
+      ${!tour2&&S.session.juge.table?`<div class="mono" style="font-size:13px;color:var(--orange);margin-bottom:6px">Table ${S.session.juge.table}</div>`:""}
+      ${tour2?`<p><b>Ces dossiers sont rejugés par l'ensemble du jury.</b> Vos notes du premier jugement sont conservées mais ne s'affichent pas : notez chaque tirage à nouveau, sans vous y référer.</p>`:""}
       <p>Ouvrez un dossier et notez chacun des 12 tirages, dans l'ordre, sur les 5 critères. Chaque note est enregistrée dès que vous la saisissez. Validez chaque photo, puis le dossier à la fin : il sera alors verrouillé.</p>
     </section>
     <div class="grid">${ds.map(d => {
@@ -830,19 +833,31 @@ async function ajouterCommentaires(){
   const card = document.createElement("div"); card.className = "card"; card.style.marginTop = "18px";
   card.innerHTML = `<h3>Commentaires des juges</h3><div class="sub">Remarques laissées par les juges sur chaque dossier, pour le retour aux candidats.</div>
     ${nums.length ? nums.map(n => `<div style="margin-top:16px"><div class="mono" style="font-weight:700">Dossier ${pad(n)}${par[n].nom?` · ${esc(par[n].nom)}`:""}</div>
-      ${par[n].l.map(c => `<div style="border-left:3px solid var(--teal);padding:6px 12px;margin-top:8px"><div class="muted" style="font-size:12px">${esc(c.juge)}${c.valide?"":" · dossier pas encore validé"}</div><div style="white-space:pre-wrap">${esc(c.texte)}</div></div>`).join("")}</div>`).join("")
+      ${par[n].l.map(c => `<div style="border-left:3px solid var(--teal);padding:6px 12px;margin-top:8px"><div class="muted" style="font-size:12px">${esc(c.juge)}${c.tour===2?" · 2e jugement":""}${c.valide?"":" · dossier pas encore validé"}</div><div style="white-space:pre-wrap">${esc(c.texte)}</div></div>`).join("")}</div>`).join("")
     : `<p class="muted" style="margin-top:12px">Aucun commentaire pour l'instant.</p>`}`;
   w.appendChild(card);
 }
 
 /* ================= CALCULS ================= */
-function calculs(J){
+// Notes retenues : "t1" = premier jugement seul, "t2" = deuxième jugement seul,
+// "final" = deuxième jugement pour les dossiers rejugés (dès qu'ils ont des notes du 2e jugement), premier sinon.
+function filtrerTour(J, mode){
+  const dossierDe = {}; J.photos.forEach(p => dossierDe[p.id] = p.dossier_id);
+  const avecT2 = new Set(); J.notes.forEach(n => { if ((n.t||1) === 2) avecT2.add(dossierDe[n.p]); });
+  const tourDe = {}; J.dossiers.forEach(d => tourDe[d.id] = mode === "t1" ? 1 : mode === "t2" ? 2 : (d.tour2 && avecT2.has(d.id) ? 2 : 1));
+  return { ...J, tourDe,
+    notes: J.notes.filter(n => (n.t||1) === tourDe[dossierDe[n.p]]),
+    validations: J.validations.filter(v => (v.t||1) === tourDe[v.d]) };
+}
+function calculs(J0, mode="final"){
+  const J = filtrerTour(J0, mode);
   const photosByD = {}; J.photos.forEach(p => (photosByD[p.dossier_id] ||= []).push(p));
   const pt = {}; // pt[juge][photo] = total /20 si 5 notes
   const cnt = {};
   J.notes.forEach(n => { ((cnt[n.j] ||= {})[n.p] ||= []).push(Number(n.v)); });
   for (const j in cnt) for (const p in cnt[j]) if (cnt[j][p].length === 5) (pt[j] ||= {})[p] = cnt[j][p].reduce((a,b)=>a+b,0);
-  const nbParJD = {}; J.notes.forEach(n => { const p = J.photos.find(x=>x.id===n.p); if(!p) return; const k=n.j+"|"+p.dossier_id; nbParJD[k]=(nbParJD[k]||0)+1; });
+  const photoParId = {}; J.photos.forEach(p => photoParId[p.id] = p);
+  const nbParJD = {}; J.notes.forEach(n => { const p = photoParId[n.p]; if(!p) return; const k=n.j+"|"+p.dossier_id; nbParJD[k]=(nbParJD[k]||0)+1; });
   const valid = new Set(J.validations.map(v => v.j + "|" + v.d));
   const juges = J.juges.filter(j => j.actif !== false);
   // note jury par photo
@@ -876,6 +891,7 @@ function calculs(J){
     const tous = Object.values(pt[j.id] || {});
     return { juge: j, nbPhotos: tous.length, moyenne: tous.length ? mean(tous) : null, ecart: devs.length ? mean(devs) : null, absEcart: devs.length ? mean(devs.map(Math.abs)) : null, corr };
   });
+  dossiers.forEach(d => d.tourRetenu = J.tourDe[d.id]);
   return { pt, jd, photoJury, dossiers, stats, juges, valid, nbParJD, photosByD };
 }
 const TITRES = { ex:["ex","Excellence"], ho:["ho","Honneur"], pdf:["pdf","Portraitiste de France"], no:["no","Non admis"] };
@@ -993,7 +1009,8 @@ async function vueAnalyse(){
 async function vueResultats(){
   attente("admin-resultats");
   let J; try { J = await chargerJury(); } catch(e) { toast(e.message, true); return; }
-  const C = calculs(J);
+  const C = calculs(J), C1 = calculs(J, "t1");
+  const moy1 = {}; C1.dossiers.forEach(d => moy1[d.id] = d.moy);
   const seuil2 = J.parametres?.seuil_second_tour ? Number(String(J.parametres.seuil_second_tour).replace(",", ".")) : null;
   const ds = C.dossiers.slice().sort((a,b) => (b.moy??-1) - (a.moy??-1));
   const best = (k, filtre=()=>true) => C.dossiers.filter(d => d[k] != null && filtre(d)).sort((a,b)=>b[k]-a[k])[0];
@@ -1005,8 +1022,8 @@ async function vueResultats(){
   const html = `<div class="wrap">
     <section class="hero">${motif()}
       <div class="mono muted" style="font-size:13px">Administration · résultats en direct</div>
-      <h2 class="display">Résultats<br>du jury test</h2>
-      <p>Note d'une photo = moyenne des juges qui l'ont notée en entier. Moyenne du dossier = moyenne des 12 photos. Titres selon le règlement 2027, notes planchers comprises.</p>
+      <h2 class="display">Résultats<br>du jury</h2>
+      <p>Note d'une photo = moyenne des juges qui l'ont notée en entier. Moyenne du dossier = moyenne des 12 photos. Titres selon le règlement 2027, notes planchers comprises. Pour les dossiers rejugés, seules les notes du deuxième jugement comptent dès qu'il a commencé ; la moyenne du premier jugement reste affichée pour mémoire.</p>
     </section>
     <div class="stats">
       <div class="stat" style="background:var(--orange);color:#fff"><div class="k">${nbT("ex")}</div><div class="l">Excellence (16 et plus)</div></div>
@@ -1020,12 +1037,13 @@ async function vueResultats(){
       ${P("var(--orange)","Prix Norbert Tisserand · photos 1 à 8",norbert,"portraits")}
       ${P("var(--green)","Prix Cœur à Cœur · photos 9 à 12",coeur,"couples")}
     </div>
-    <div class="card"><h3>Classement</h3><div class="sub">${seuil2!=null?`Seuil du second tour : ${fmt(seuil2)}/20.`:"Seuil du second tour : non défini (onglet Paramètres)."}</div>
-      <div class="scroll"><table><thead><tr><th>#</th><th>Dossier</th><th>Candidat</th><th class="n">Juges</th><th class="n">Moyenne</th><th class="n">Photo la + basse</th><th class="n">Photos 1-8</th><th class="n">Photos 9-12</th><th>Titre 2027</th>${seuil2!=null?"<th>Second tour</th>":""}<th class="n">Note 2025</th><th class="n">Écart</th></tr></thead>
+    <div class="card"><h3>Classement</h3><div class="sub">${seuil2!=null?`Seuil du deuxième jugement : ${fmt(seuil2)}/20 au premier jugement.`:"Seuil du deuxième jugement : non défini (onglet Paramètres)."}</div>
+      <div class="scroll"><table><thead><tr><th>#</th><th>Dossier</th><th>Candidat</th><th class="n">Juges</th><th class="n">Moyenne</th><th class="n">Photo la + basse</th><th class="n">Photos 1-8</th><th class="n">Photos 9-12</th><th>Titre 2027</th><th>Jugement</th><th class="n">Moy. 1er jugement</th><th class="n">Note 2025</th><th class="n">Écart</th></tr></thead>
       <tbody>${ds.map((d,i) => `<tr><td class="mono">${d.moy!=null?i+1:""}</td><td><b>D${pad(d.numero)}</b></td><td>${esc(d.nom)}</td><td class="n">${d.nbJ}</td>
         <td class="n"><b>${fmt(d.moy,3)}</b></td><td class="n" style="${d.minP!=null&&d.minP<12?"color:var(--orange);font-weight:700":""}">${fmt(d.minP,1)}</td>
         <td class="n">${fmt(d.portraits)}</td><td class="n">${fmt(d.couples)}</td><td>${pillTitre(d.titre)}</td>
-        ${seuil2!=null?`<td>${d.moy!=null&&d.moy>=seuil2?'<span class="pill st">Qualifié</span>':""}</td>`:""}
+        <td>${d.tourRetenu===2?'<span class="pill st">2e jugement</span>':d.tour2?'<span class="pill pdf">Rejugé, en attente</span>':moy1[d.id]!=null&&seuil2!=null&&moy1[d.id]>=seuil2?'<span class="pill pdf">À rejuger</span>':'<span class="muted">1er</span>'}</td>
+        <td class="n">${d.tour2||d.tourRetenu===2?fmt(moy1[d.id],3):""}</td>
         <td class="n">${fmt(d.note_2025,3)}</td><td class="n">${d.moy!=null&&d.note_2025!=null?((d.moy-d.note_2025>0?"+":"")+fmt(d.moy-d.note_2025)):"-"}</td></tr>`).join("")}</tbody></table></div>
     </div></div>`;
   $("#app").innerHTML = shell(NAV_ADMIN, "admin-resultats", html); bindShell(); ajouterCommentaires();
@@ -1039,22 +1057,26 @@ async function vueAvancement(){
   const ds = A.dossiers, juges = A.juges.filter(j => j.actif);
   const nb = {}; A.compte.forEach(c => { const k = c.j+"|"+c.d; nb[k] = (nb[k]||0) + c.n; });
   const valid = new Set(A.validations.map(v => v.j+"|"+v.d));
-  const nbVal = j => ds.filter(d => valid.has(j.id+"|"+d.id)).length;
-  const total = ds.length * juges.length, faits = A.validations.length;
-  const retard = juges.filter(j => nbVal(j) < ds.length);
+  const t2 = A.tour === 2;
+  const concerne = (j, d) => t2 || j.table == null || j.table === d.table;
+  const aFaire = j => ds.filter(d => concerne(j, d)).length;
+  const nbVal = j => ds.filter(d => concerne(j, d) && valid.has(j.id+"|"+d.id)).length;
+  const total = juges.reduce((a,j) => a + aFaire(j), 0), faits = juges.reduce((a,j) => a + nbVal(j), 0);
+  const retard = juges.filter(j => nbVal(j) < aFaire(j));
   const html = `<div class="wrap">
     <section class="hero">${motif(["var(--green)","var(--yellow)","var(--teal)","var(--orange)"])}
-      <div class="mono muted" style="font-size:13px">${sup ? "Super admin" : "Admin"} · dossiers anonymes</div>
+      <div class="mono muted" style="font-size:13px">${sup ? "Super admin" : "Admin"} · dossiers anonymes · <b style="color:var(--orange)">${t2 ? "deuxième jugement" : "premier jugement"}</b></div>
       <h2 class="display">${faits} / ${total}<br>notations validées</h2>
-      <p>${juges.length} juges × ${ds.length} dossiers. Avancement de chaque juge, dossier par dossier : nombre de notes saisies (60 = complet), ✓ quand le dossier est validé.${sup ? " Cliquez sur un ✓ pour rouvrir le dossier." : ""}</p>
+      <p>${t2 ? `${juges.length} juges × ${ds.length} dossiers rejugés.` : `${juges.length} juges, ${ds.length} dossiers : chaque juge note les dossiers de sa table (cases grisées pour les autres).`} Avancement de chaque juge, dossier par dossier : nombre de notes saisies (60 = complet), ✓ quand le dossier est validé.${sup ? " Cliquez sur un ✓ pour rouvrir le dossier." : ""}</p>
       <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn sm orange" id="relance" ${retard.length?"":"disabled"}>Copier les emails des ${retard.length} juges qui n'ont pas fini</button></div>
     </section>
     <div class="card"><div class="scroll"><table class="heat"><thead><tr><th>Juge</th><th>Charte</th>${ds.map(d=>`<th class="n" style="text-align:center">D${pad(d.numero)}</th>`).join("")}<th class="n">Validés</th></tr></thead>
     <tbody>${juges.map(j => `<tr><td style="white-space:nowrap"><b>${esc(j.prenom)} ${esc(j.nom)}</b></td>
       <td>${j.charte?'<span class="pill pdf">Signée</span>':'<span class="pill no">Non signée</span>'}</td>
       ${ds.map(d => { const k = j.id+"|"+d.id, v = valid.has(k), n = nb[k]||0;
+        if (!concerne(j, d)) return `<td class="c" style="background:#f1eee9"></td>`;
         return v ? `<td class="c" style="background:var(--green);${sup?"cursor:pointer":""}" ${sup?`data-r="${k}" title="Rouvrir"`:""}>✓</td>` : `<td class="c" style="${n?"background:rgba(248,177,53,.35)":""}">${n||'<span class="muted">·</span>'}</td>`; }).join("")}
-      <td class="n"><b>${nbVal(j)}/${ds.length}</b></td></tr>`).join("")}</tbody></table></div></div></div>`;
+      <td class="n"><b>${nbVal(j)}/${aFaire(j)}</b></td></tr>`).join("")}</tbody></table></div></div></div>`;
   $("#app").innerHTML = shell(navCourante(), "admin-avancement", html); bindShell();
   $("#relance").onclick = async () => {
     const mails = retard.map(j => j.email).filter(Boolean).join(", ");
@@ -1247,6 +1269,67 @@ async function vueParams(){
   document.querySelectorAll("[data-k]").forEach(b => b.onclick = async () => {
     try { await rpc("pdf_admin_param", { p_code:S.code, p_cle:b.dataset.k, p_valeur:$("#"+b.dataset.i).value.trim().replace(",", ".") }); toast("Enregistré"); } catch(e){ toast(e.message, true); }
   });
+}
+
+/* ================= ADMIN : DEUXIÈME JUGEMENT ================= */
+async function vueTour2(){
+  attente("admin-tour2");
+  let J; try { J = await chargerJury(); } catch(e) { toast(e.message, true); return; }
+  const P = J.parametres || {};
+  const ouvert = P.tour2_ouvert === "1";
+  const seuil = P.seuil_second_tour ? Number(String(P.seuil_second_tour).replace(",", ".")) : 14;
+  const fs = fmt(seuil, Number.isInteger(seuil) ? 0 : 2);
+  const C1 = calculs(J, "t1"), C2 = calculs(J, "t2");
+  const d1 = {}, d2 = {}; C1.dossiers.forEach(d => d1[d.id] = d); C2.dossiers.forEach(d => d2[d.id] = d);
+  const juges = J.juges.filter(j => j.actif !== false);
+  const v2 = d => J.validations.filter(v => v.t === 2 && v.d === d.id && juges.some(j => j.id === v.j)).length;
+  const verifies = J.dossiers.filter(d => d.verifie);
+  const candidats = J.dossiers.filter(d => d1[d.id]?.moy != null && d1[d.id].moy >= seuil);
+  const nonFinis = verifies.filter(d => d1[d.id]?.moy == null);
+  const choisis = J.dossiers.filter(d => d.tour2);
+  const memeListe = candidats.length === choisis.length && candidats.every(d => d.tour2);
+  const liste = J.dossiers.filter(d => d.tour2 || candidats.includes(d)).sort((a,b) => (d1[b.id]?.moy ?? -1) - (d1[a.id]?.moy ?? -1));
+  const totalV = choisis.length * juges.length, faitsV = choisis.reduce((a,d) => a + v2(d), 0);
+  const html = `<div class="wrap">
+    <section class="hero">${motif(["var(--orange)","var(--yellow)","var(--teal)","var(--green)"])}
+      <div class="mono muted" style="font-size:13px">Super admin · deuxième jugement</div>
+      <h2 class="display">Deuxième<br>jugement</h2>
+      <p>Tous les dossiers qui ont <b>${fs}/20 ou plus</b> au premier jugement sont rejugés par <b>tous les juges</b>, toutes tables confondues. Les notes du premier jugement sont conservées pour mémoire ; pour ces dossiers, seules les notes du deuxième jugement comptent dans le classement final. Le seuil se règle dans l'onglet Paramètres.</p>
+      <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        ${ouvert
+          ? `<span class="pill st" style="font-size:14px">Ouvert aux juges${P.tour2_ouvert_le?` depuis le ${new Date(P.tour2_ouvert_le).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"})}`:""}</span><button class="btn sm" id="fermer">Refermer le deuxième jugement</button>`
+          : `<button class="btn orange" id="ouvrir" ${choisis.length?"":"disabled"}>Ouvrir la deuxième partie du jugement aux juges</button><span class="muted" style="font-size:13px">Tant que vous ne cliquez pas, les juges restent sur le premier jugement.</span>`}
+      </div>
+    </section>
+    <div class="stats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px">
+      <div class="stat" style="background:var(--yellow)"><div class="k">${candidats.length}</div><div class="l">dossiers à ${fs} ou plus au 1er jugement</div></div>
+      <div class="stat" style="background:var(--teal)"><div class="k">${choisis.length}</div><div class="l">dossiers dans la liste du 2e jugement</div></div>
+      <div class="stat" style="background:#fff;border:1px solid var(--line)"><div class="k">${faitsV} / ${totalV}</div><div class="l">notations validées au 2e jugement</div></div>
+      <div class="stat" style="background:${nonFinis.length?"#fdecea":"#fff"};border:1px solid var(--line)"><div class="k">${nonFinis.length}</div><div class="l">dossiers pas encore entièrement notés au 1er jugement</div></div>
+    </div>
+    <div class="card"><h3>Liste du deuxième jugement</h3>
+      <div class="sub">${memeListe ? "La liste est à jour avec les notes du premier jugement." : `La liste n'est pas à jour : ${candidats.length} dossier(s) ont ${fs} ou plus, ${choisis.length} sont dans la liste.`}
+        ${nonFinis.length ? ` Attention : ${nonFinis.length} dossier(s) n'ont pas encore toutes leurs notes du premier jugement (${nonFinis.slice(0,15).map(d=>pad(d.numero)).join(", ")}${nonFinis.length>15?"…":""}).` : ""}</div>
+      <div style="margin:12px 0"><button class="btn ${memeListe?"":"orange"}" id="maj">Mettre à jour la liste (${fs}/20 et plus)</button></div>
+      ${liste.length ? `<div class="scroll"><table><thead><tr><th>Dossier</th><th>Candidat</th><th class="n">Table</th><th class="n">Moy. 1er jugement</th><th>Liste</th><th class="n">Juges ayant validé</th><th class="n">Moy. 2e jugement</th></tr></thead><tbody>
+        ${liste.map(d => `<tr><td><b>D${pad(d.numero)}</b></td><td>${esc(d.nom||"")}</td><td class="n">${d.table??"-"}</td><td class="n"><b>${fmt(d1[d.id]?.moy,3)}</b></td>
+          <td>${d.tour2 ? (candidats.includes(d) ? '<span class="pill st">Rejugé</span>' : '<span class="pill no">Sous le seuil</span>') : '<span class="pill pdf">Pas encore dans la liste</span>'}</td>
+          <td class="n">${d.tour2 ? `${v2(d)} / ${juges.length}` : ""}</td><td class="n">${d.tour2 ? fmt(d2[d.id]?.moy,3) : ""}</td></tr>`).join("")}</tbody></table></div>`
+        : `<p class="muted">Aucun dossier n'a encore ${fs}/20 ou plus au premier jugement.</p>`}
+    </div></div>`;
+  $("#app").innerHTML = shell(NAV_ADMIN, "admin-tour2", html); bindShell();
+  $("#maj").onclick = async () => {
+    if (!await confirmer("Mettre à jour la liste ?", `<p>${candidats.length} dossier(s) ont ${fs}/20 ou plus au premier jugement : ils seront dans la liste du deuxième jugement.${nonFinis.length?` <b>${nonFinis.length} dossier(s) ne sont pas encore entièrement notés</b> : vous pourrez remettre la liste à jour plus tard.`:""}</p>`, "Mettre à jour")) return;
+    try { const r = await rpc("pdf_admin_tour2", { p_code:S.code, p_action:"selection", p_dossiers: candidats.map(d=>d.id) }); toast(`${r.nb} dossiers dans la liste`); vueTour2(); } catch(e){ toast(e.message, true); }
+  };
+  const o = $("#ouvrir"); if (o) o.onclick = async () => {
+    if (!await confirmer("Ouvrir le deuxième jugement ?", `<p>Tous les juges verront uniquement les <b>${choisis.length} dossiers</b> de la liste et pourront les noter. Le premier jugement sera fermé pour eux.${nonFinis.length?` <b>Attention : ${nonFinis.length} dossier(s) ne sont pas encore entièrement notés au premier jugement.</b>`:""}${memeListe?"":" <b>La liste n'est pas à jour avec les dernières notes.</b>"}</p>`, "Ouvrir aux juges")) return;
+    try { await rpc("pdf_admin_tour2", { p_code:S.code, p_action:"ouvrir" }); toast("Deuxième jugement ouvert aux juges"); vueTour2(); } catch(e){ toast(e.message, true); }
+  };
+  const f = $("#fermer"); if (f) f.onclick = async () => {
+    if (!await confirmer("Refermer le deuxième jugement ?", "<p>Les juges reviendront au premier jugement. Les notes déjà saisies au deuxième jugement sont conservées.</p>", "Refermer")) return;
+    try { await rpc("pdf_admin_tour2", { p_code:S.code, p_action:"fermer" }); toast("Deuxième jugement refermé"); vueTour2(); } catch(e){ toast(e.message, true); }
+  };
 }
 
 /* ================= TABLES DU JURY ================= */

@@ -34,26 +34,38 @@ Deno.serve(async (req) => {
     }
 
     // ---------- calcul des résultats de tous les dossiers ----------
-    const [{ data: dossiers }, { data: photos }, { data: criteres }, { data: sujets }, { data: modeles }] = await Promise.all([
-      db.from("dossiers").select("id,numero,numero_candidat,nom_candidat,prenom,email,disqualifie,motif_disqualification").order("numero"),
-      db.from("photos").select("id,dossier_id,numero").not("numero", "is", null),
+    // photos lues par pages de 1000 (plus de 4 000 photos pour 335 dossiers)
+    const photos: { id: string; dossier_id: string; numero: number }[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data } = await db.from("photos").select("id,dossier_id,numero").not("numero", "is", null).order("id").range(from, from + 999);
+      if (!data?.length) break;
+      photos.push(...data);
+      if (data.length < 1000) break;
+    }
+    const [{ data: dossiers }, { data: criteres }, { data: sujets }, { data: modeles }] = await Promise.all([
+      db.from("dossiers").select("id,numero,numero_candidat,nom_candidat,prenom,email,disqualifie,motif_disqualification,tour2").order("numero"),
       db.from("criteres").select("numero,nom").order("numero"),
       db.from(P.sujets_test === "2025" ? "sujets_2025" : "sujets").select("numero,intitule"),
       db.from("modeles_mails").select("type,sujet,corps"),
     ]);
-    const notes: { photo_id: string; critere: number; valeur: number }[] = [];
+    const notes: { photo_id: string; critere: number; valeur: number; tour: number }[] = [];
     for (let from = 0; ; from += 1000) {
-      const { data } = await db.from("notes").select("photo_id,critere,valeur").range(from, from + 999);
+      const { data } = await db.from("notes").select("photo_id,critere,valeur,tour").order("photo_id").order("juge_id").order("critere").order("tour").range(from, from + 999);
       if (!data?.length) break;
       notes.push(...data.map((n) => ({ ...n, valeur: Number(n.valeur) })));
       if (data.length < 1000) break;
     }
+    // deuxième jugement : pour un dossier rejugé qui a des notes du 2e jugement, seules celles-ci comptent
+    const dossierDe: Record<string, string> = {}; for (const p of photos) dossierDe[p.id] = p.dossier_id;
+    const rejuges = new Set(((dossiers || []) as { id: string; tour2?: boolean }[]).filter((d) => d.tour2).map((d) => d.id));
+    const avecT2 = new Set<string>(); for (const n of notes) if (Number(n.tour) === 2) avecT2.add(dossierDe[n.photo_id]);
+    const tourRetenu = (photoId: string) => { const d = dossierDe[photoId]; return rejuges.has(d) && avecT2.has(d) ? 2 : 1; };
     const parPhotoCrit: Record<string, Record<number, number[]>> = {};
-    for (const n of notes) ((parPhotoCrit[n.photo_id] ||= {})[n.critere] ||= []).push(n.valeur);
+    for (const n of notes) { if ((Number(n.tour) || 1) !== tourRetenu(n.photo_id)) continue; ((parPhotoCrit[n.photo_id] ||= {})[n.critere] ||= []).push(n.valeur); }
 
     const res: Record<string, { lignes: { numero: number; sujet: string; crit: (number | null)[]; total: number | null }[]; moyenne: number | null; min: number | null; m18: number | null; m912: number | null; titre: string | null }> = {};
     for (const d of (dossiers || []) as Dossier[]) {
-      const ps = (photos || []).filter((p) => p.dossier_id === d.id).sort((a, b) => a.numero - b.numero);
+      const ps = photos.filter((p) => p.dossier_id === d.id).sort((a, b) => a.numero - b.numero);
       const lignes = ps.map((p) => {
         const crit = (criteres || []).map((c) => mean(parPhotoCrit[p.id]?.[c.numero] || []));
         const total = crit.every((x) => x != null) ? (crit as number[]).reduce((a, b) => a + b, 0) : null;
