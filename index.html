@@ -152,6 +152,17 @@ td.n,th.n{text-align:right;font-family:"Space Mono",monospace}
 
 /* ---------- classement photos ---------- */
 .classer{display:grid;grid-template-columns:260px 1fr;gap:22px}
+.vfiltres{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.vfiltres button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 14px;font-weight:700;font-size:13px}
+.vfiltres button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.vfiltres button.ko:not(.on){color:#c62828;border-color:#e57373}.vfiltres button.okf:not(.on){color:#2e7d32;border-color:#81c784}
+.dlist button.et-ko{border-color:#e57373;background:#fff5f5}.dlist button.et-ok{border-color:#a5d6a7;background:#f4fbf4}
+.pill.vko{background:#d32f2f;color:#fff}.pill.vok{background:#2e7d32;color:#fff}
+.card.verif{padding:16px 18px;margin-bottom:14px;border:2px solid var(--line)}.card.verif.vko{border-color:#e57373}.card.verif.vok{border-color:#81c784}
+.vmotif{background:#fdecea;color:#b71c1c;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:8px}
+.vfait{background:#e8f5e9;color:#1b5e20;border-radius:10px;padding:10px 12px;font-size:14px}
+.vcoche{display:flex;gap:10px;align-items:center;font-weight:700;font-size:15px;cursor:pointer}.vcoche input{width:20px;height:20px}
+.thumb .vide{aspect-ratio:3/2;display:flex;align-items:center;justify-content:center;text-align:center;background:#f3f3f3;color:#999;font-size:12px;border-radius:8px}
 .dlist button{display:flex;width:100%;align-items:center;justify-content:space-between;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:8px;font-weight:600;text-align:left}
 .dlist button.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink) inset}
 .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
@@ -352,7 +363,7 @@ function navJuge(){
   if (S.session.juge.president) n.push(["vue-jury","Vue du jury"],["analyse","Analyse Claude"]);
   return n;
 }
-const NAV_ADMIN = [["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["analyse","Analyse Claude"],["admin-avancement","Avancement"],["admin-tables","Tables"],["admin-classer","Classer les photos"],["admin-juges","Juges"],["admin-mails","Mails candidats"],["admin-params","Paramètres"],["admin-test","Résultat du test"]];
+const NAV_ADMIN = [["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["analyse","Analyse Claude"],["admin-avancement","Avancement"],["admin-tables","Tables"],["admin-classer","Vérifier les dossiers"],["admin-juges","Juges"],["admin-mails","Mails candidats"],["admin-params","Paramètres"],["admin-test","Résultat du test"]];
 
 function reglement(){
   const r = S.ref.regles || [];
@@ -1056,66 +1067,83 @@ async function vueClasser(dossierId){
   let A, J; try { [A, J] = await Promise.all([rpc("pdf_admin_donnees", { p_code:S.code }), chargerJury()]); } catch(e) { toast(e.message, true); return; }
   const ds = J.dossiers.slice().sort((a,b)=>a.numero-b.numero);
   const photos = A.photos;
-  const st = { d: dossierId || ds[0]?.id, sel: null };
+  const V = {}; (A.dossiers||[]).forEach(x => V[x.id] = x);
+  const etat = x => { const v = V[x.id] || {}; const ps = photos.filter(p=>p.dossier_id===x.id && p.numero);
+    const vides = ps.filter(p=>!p.src).length;
+    if (v.verifie) return "ok";
+    if (v.a_verifier || vides || ps.length < 12) return "ko";
+    return "nv"; };
+  const cfDe = x => { for (const k of ["classement_"+x.numero, "classement_d"+pad(x.numero)]) { try { const c = JSON.parse(J.parametres?.[k]||"null"); if (c) return c; } catch(e){} } return null; };
+  const st = { d: dossierId || ds[0]?.id, sel: null, f: "tous" };
+  let verifPar = ""; try { verifPar = localStorage.getItem("pdf_verificateur") || ""; } catch(e){}
   function draw(){
     const ps = photos.filter(p => p.dossier_id === st.d).sort((a,b)=>a.ordre-b.ordre);
     const d = ds.find(x => x.id === st.d);
+    const v = V[st.d] || {};
     const used = new Set(ps.filter(p=>p.numero).map(p=>p.numero));
-    const prets = ds.filter(x => photos.filter(p=>p.dossier_id===x.id && p.numero).length === 12).length;
+    const nOk = ds.filter(x=>etat(x)==="ok").length, nKo = ds.filter(x=>etat(x)==="ko").length, nNv = ds.filter(x=>etat(x)==="nv").length;
+    const liste = ds.filter(x => st.f==="tous" || etat(x)===st.f);
     const sel = ps.find(p => p.id === st.sel);
+    const cf = d ? cfDe(d) : null;
+    const vides = ps.filter(p=>p.numero && !p.src).map(p=>p.numero).sort((a,b)=>a-b);
     const html = `<div class="wrap">
       <section class="hero">${motif(["var(--teal)","var(--green)","var(--orange)","var(--yellow)"])}
-        <div class="mono muted" style="font-size:13px">${prets} / ${ds.length} dossiers prêts</div>
-        <h2 class="display">Classer les photos</h2>
-        ${(() => { const ok = photos.filter(p=>p.src).length, ko = photos.filter(p=>p.err).length; return `<div class="mono" style="font-size:13px;margin:6px 0 2px">${ok}/${photos.length} photos copiées sur Supabase${ko?` · <span style="color:var(--orange)">${ko} en erreur</span>`:""} ${ok+ko<photos.length||ko?`<button class="btn sm orange" id="imp" style="margin-left:8px">Copier les photos manquantes</button>`:""}</div>`; })()}
-        <div style="margin:10px 0 4px"><button class="btn teal sm" id="auto">✦ Classer automatiquement avec Claude</button> <span class="muted" id="autost" style="font-size:13px"></span></div>
-        <p>Les fichiers du Drive ne sont pas numérotés. Pour chaque dossier : cliquez sur une photo, puis sur son numéro de sujet. Marquez la planche-contact avec « Planche » : elle aide à retrouver l'ordre et n'est jamais montrée aux juges. Un dossier s'ouvre aux juges dès que ses 12 numéros sont attribués.</p>
+        <div class="mono muted" style="font-size:13px">${nOk} / ${ds.length} dossiers vérifiés et ouverts au jugement</div>
+        <h2 class="display">Vérifier les dossiers</h2>
+        <p>Pour chaque dossier, contrôlez que les 12 photos sont à la bonne place (la planche-contact aide), corrigez si besoin en cliquant sur une photo puis sur son numéro, puis cochez « Tout est OK ». <b>Un dossier n'est montré aux juges qu'une fois coché.</b></p>
+        <div class="vfiltres">
+          <button data-f="tous" class="${st.f==="tous"?"on":""}">Tous (${ds.length})</button>
+          <button data-f="ko" class="ko ${st.f==="ko"?"on":""}">À vérifier (${nKo})</button>
+          <button data-f="nv" class="${st.f==="nv"?"on":""}">Non cochés (${nNv})</button>
+          <button data-f="ok" class="okf ${st.f==="ok"?"on":""}">Vérifiés (${nOk})</button>
+        </div>
       </section>
       <div class="classer">
-        <div class="dlist">${ds.map(x => { const n = photos.filter(p=>p.dossier_id===x.id && p.numero).length;
-          let cf = null; try { cf = JSON.parse(J.parametres?.["classement_d"+pad(x.numero)]||"null"); } catch(e){}
-          return `<button data-d="${x.id}" class="${x.id===st.d?"on":""}" title="${cf?.remarque?esc(cf.remarque):""}"><span>D${pad(x.numero)}${cf?` <span title="classé par Claude" style="color:${cf.confiance==="haute"?"var(--green)":cf.confiance==="moyenne"?"var(--yellow)":"var(--orange)"}">✦</span>`:""} <span class="muted" style="font-weight:500;font-size:12px">${esc(x.nom||"")}</span></span><span class="pill ${n===12?"pdf":"no"}">${n}/12</span></button>`; }).join("")}</div>
+        <div class="dlist">${liste.map(x => { const e = etat(x);
+          return `<button data-d="${x.id}" class="${x.id===st.d?"on":""} et-${e}" title="${esc((V[x.id]||{}).motif||"")}"><span>${x.numero} <span class="muted" style="font-weight:500;font-size:12px">${esc(x.nom||"")}</span></span><span class="pill ${e==="ok"?"vok":e==="ko"?"vko":"no"}">${e==="ok"?"✓ Vérifié":e==="ko"?"À vérifier":"À cocher"}</span></button>`; }).join("") || '<p class="muted">Aucun dossier dans ce filtre.</p>'}</div>
         <div>
+          ${d ? `<div class="card verif ${v.verifie?"vok":etat(d)==="ko"?"vko":""}">
+            <div style="font-size:18px;font-weight:800;margin-bottom:6px">Dossier ${d.numero}</div>
+            ${v.motif ? `<div class="vmotif">⚠ ${esc(v.motif)}</div>` : ""}
+            ${vides.length ? `<div class="vmotif">⚠ Pas d'image pour : ${vides.join(", ")}. Les juges noteront ces photos d'après le tirage papier.</div>` : ""}
+            ${cf && !v.motif && cf.remarque ? `<div style="font-size:13px;margin-bottom:8px">✦ Remarque de Claude : ${esc(cf.remarque)}</div>` : ""}
+            ${v.verifie
+              ? `<div class="vfait">✓ Vérifié par <b>${esc(v.verifie_par||"")}</b> le ${new Date(v.verifie_le).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"})}. Ce dossier est ouvert au jugement.</div>
+                 <button class="btn sm" id="devalider" style="margin-top:8px">Annuler la vérification</button>`
+              : `<label class="vcoche"><input type="checkbox" id="vok"> J'ai vérifié ce dossier : tout est OK, il peut passer en jugement</label>
+                 <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><input id="vpar" placeholder="Votre nom" value="${esc(verifPar)}" style="max-width:220px">
+                 <button class="btn green sm" id="valider" disabled>Valider la vérification</button></div>`}
+          </div>` : ""}
           <div class="card" style="padding:16px 18px">
-            <b>${sel ? "Photo sélectionnée : choisissez son numéro" : "Cliquez sur une photo pour lui attribuer un numéro"}</b>
+            <b>${sel ? "Photo sélectionnée : choisissez son numéro" : "Pour corriger : cliquez sur une photo, puis sur son numéro"}</b>
             <div class="chips">${Array.from({length:12},(_,i)=>i+1).map(n=>`<button data-n="${n}" class="${used.has(n)&&(!sel||sel.numero!==n)?"used":""}" ${sel?"":"disabled"}>${n}</button>`).join("")}
               <button class="pl" data-n="P" ${sel?"":"disabled"}>Planche</button><button class="rm" data-n="X" ${sel?"":"disabled"}>Retirer</button></div>
-            ${(()=>{ let cf=null; try{ cf=JSON.parse(J.parametres?.["classement_d"+pad(d.numero)]||"null"); }catch(e){} return cf?`<div style="font-size:12px;margin-bottom:6px">✦ Classé par Claude, confiance <b>${esc(cf.confiance||"?")}</b>${cf.remarque?` : ${esc(cf.remarque)}`:""}. Vérifiez et corrigez si besoin.</div>`:""; })()}
             <div class="muted" style="font-size:12px">Numéros manquants : ${Array.from({length:12},(_,i)=>i+1).filter(n=>!used.has(n)).join(", ") || "aucun"}</div>
           </div>
-          <div class="thumbs">${ps.map(p => `<div class="thumb ${p.id===st.sel?"sel":""}" data-p="${p.id}">${imgTag((p.src||p.drive_id), 500, `onload="if(this.naturalWidth/this.naturalHeight>1.7&&!this.parentNode.querySelector('.badge.pl,.hint')){const h=document.createElement('span');h.className='hint';h.textContent='Planche ?';this.parentNode.appendChild(h)}"`)}
-            ${p.l&&p.h&&p.l/p.h>1.7&&!p.planche?'<span class="hint">Planche ?</span>':""}<span class="badge ${p.planche?"pl":p.numero?"":"none"}">${p.planche?"Planche":p.numero?p.numero:"?"}</span><button class="zoom" data-z="${(p.src||p.drive_id)}">Agrandir</button></div>`).join("")}</div>
+          <div class="thumbs">${ps.slice().sort((a,b)=>(b.planche-a.planche)||((a.numero||99)-(b.numero||99))).map(p => `<div class="thumb ${p.id===st.sel?"sel":""}" data-p="${p.id}">${p.src||p.drive_id ? imgTag((p.src||p.drive_id), 500) : `<div class="vide">Pas d'image<br>(tirage papier)</div>`}
+            <span class="badge ${p.planche?"pl":p.numero?"":"none"}">${p.planche?"Planche":p.numero?p.numero:"?"}</span>${p.src||p.drive_id?`<button class="zoom" data-z="${(p.src||p.drive_id)}">Agrandir</button>`:""}</div>`).join("")}</div>
         </div>
       </div></div>`;
     $("#app").innerHTML = shell(NAV_ADMIN, "admin-classer", html); bindShell();
-    document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { st.d = b.dataset.d; st.sel = null; draw(); });
-    $("#auto").onclick = async () => {
-      const b = $("#auto"); b.disabled = true; const stt = $("#autost");
-      try {
-        for (let tour = 0; tour < 25; tour++) {
-          stt.innerHTML = `<span class="spinner"></span> Claude regarde un dossier (environ 30 secondes chacun)…`;
-          const { data, error } = await sb.functions.invoke("classer-photos", { body: { code: S.code } });
-          if (error) { let m = error.message; try { const x = await error.context.json(); m = x.error || m; } catch(e){} throw new Error(m); }
-          if (data?.termine) break;
-          if (data?.error) { toast(`D${pad(data.dossier||0)} : ${data.error}`, true); break; }
-          toast(`Dossier D${pad(data.dossier)} classé (confiance ${data.confiance||"?"})`);
-          if (!data.restant) break;
-        }
-        vueClasser(st.d);
-      } catch(e) { toast("Classement interrompu : " + e.message, true); b.disabled = false; stt.textContent = ""; }
+    document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { st.d = b.dataset.d; st.sel = null; draw(); window.scrollTo({top:0}); });
+    document.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { st.f = b.dataset.f; const l = ds.filter(x => st.f==="tous" || etat(x)===st.f); if (l.length && !l.some(x=>x.id===st.d)) { st.d = l[0].id; st.sel = null; } draw(); });
+    const cb = $("#vok"), bv = $("#valider");
+    if (cb) cb.onchange = () => { bv.disabled = !cb.checked; };
+    if (bv) bv.onclick = async () => {
+      const par = ($("#vpar").value || "").trim();
+      if (!par) { toast("Indiquez votre nom", true); return; }
+      try { localStorage.setItem("pdf_verificateur", par); } catch(e){} verifPar = par;
+      try { await rpc("pdf_admin_verifier", { p_code:S.code, p_dossier:st.d, p_ok:true, p_par:par });
+        V[st.d] = Object.assign(V[st.d]||{}, { verifie:true, verifie_par:par, verifie_le:new Date().toISOString() });
+        toast(`Dossier ${d.numero} vérifié`);
+        const l = ds.filter(x => st.f==="tous" || etat(x)===st.f || x.id===st.d); const i = l.findIndex(x=>x.id===st.d);
+        const suiv = l.slice(i+1).find(x => etat(x) !== "ok"); if (suiv) st.d = suiv.id; st.sel = null; draw();
+      } catch(e){ toast(e.message, true); }
     };
-    const imp = $("#imp"); if (imp) imp.onclick = async () => {
-      imp.disabled = true;
-      try {
-        for (let tour = 0; tour < 20; tour++) {
-          imp.innerHTML = `<span class="spinner"></span> Copie en cours…`;
-          const { data, error } = await sb.functions.invoke("import-photos", { body: { code: S.code, lot: 20, relancer_erreurs: tour === 0 } });
-          if (error) throw new Error(error.message); if (data?.error) throw new Error(data.error);
-          imp.textContent = `${data.faits} copiées, ${data.restant} restantes`;
-          if (!data.restant) break;
-        }
-        toast("Copie terminée"); vueClasser(st.d);
-      } catch(e) { toast("Copie interrompue : " + e.message, true); imp.disabled = false; }
+    const dv = $("#devalider"); if (dv) dv.onclick = async () => {
+      if (!confirm("Retirer la vérification ? Le dossier ne sera plus visible par les juges.")) return;
+      try { await rpc("pdf_admin_verifier", { p_code:S.code, p_dossier:st.d, p_ok:false, p_par:"" });
+        Object.assign(V[st.d], { verifie:false, verifie_par:null, verifie_le:null }); draw(); } catch(e){ toast(e.message, true); }
     };
     document.querySelectorAll("[data-p]").forEach(t => t.onclick = e => { if (e.target.dataset.z) return; st.sel = t.dataset.p; draw(); });
     document.querySelectorAll("[data-z]").forEach(b => b.onclick = () => lightbox(b.dataset.z));
@@ -1126,8 +1154,7 @@ async function vueClasser(dossierId){
         await rpc("pdf_admin_classer", { p_code:S.code, p_photo:p.id, p_numero:numero, p_planche:planche });
         if (numero) photos.forEach(x => { if (x.dossier_id===p.dossier_id && x.numero===numero && x.id!==p.id) x.numero = null; });
         p.numero = planche ? null : numero; p.planche = planche;
-        const suivante = photos.filter(x=>x.dossier_id===st.d).sort((a,b)=>a.ordre-b.ordre).find(x => !x.numero && !x.planche);
-        st.sel = suivante ? suivante.id : null; draw();
+        st.sel = null; draw();
       } catch(e){ toast(e.message, true); }
     });
   }
