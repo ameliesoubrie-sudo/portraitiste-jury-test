@@ -64,8 +64,9 @@ input,select{font-family:inherit}
 .top .who b{color:var(--teal)}
 .layout{display:grid;grid-template-columns:236px minmax(0,1fr);align-items:start}
 .side{position:sticky;top:var(--toph,62px);height:calc(100vh - var(--toph,62px));overflow-y:auto;background:var(--ink);padding:14px 12px 30px;display:flex;flex-direction:column;gap:2px;box-sizing:border-box}
-.side .grp{font-family:"Space Mono",monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--teal);padding:16px 14px 6px}
+.side .grp{font-family:"Space Mono",monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--teal);padding:16px 14px 8px;margin:0 2px 6px;border-bottom:1px solid rgba(139,205,198,.35)}
 .side .grp:first-child{padding-top:6px}
+.side button + .grp{margin-top:10px}
 .side button{text-align:left;background:transparent;color:#d8d2c9;border:0;padding:10px 14px;border-radius:10px;font-weight:600;font-size:14px;width:100%}
 .side button:hover:not(.on){background:rgba(255,255,255,.08);color:#fff}
 .side button.on{background:#fff;color:var(--ink)}
@@ -383,7 +384,7 @@ function navJuge(){
   if (S.session.juge.president) n.push(["vue-jury","Vue du jury"],["analyse","Analyse Claude"]);
   return n;
 }
-const NAV_ADMIN = [["#j","Jugement"],["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["analyse","Analyse Claude"],["admin-avancement","Avancement"],["admin-tour2","Deuxième jugement"],["#p","Préparation"],["admin-tables","Tables"],["admin-classer","Vérifier les dossiers"],["admin-juges","Juges"],["#a","Après le jugement"],["admin-mails","Mails candidats"],["#r","Réglages"],["admin-params","Paramètres"],["admin-sauvegarde","Sauvegarde"],["admin-test","Résultat du test"]];
+const NAV_ADMIN = [["#j","Jugement"],["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["admin-avancement","Avancement"],["analyse","Analyse Claude"],["admin-tour2","Deuxième jugement"],["#p","Préparation"],["admin-tables","Tables"],["admin-classer","Vérifier les dossiers"],["admin-juges","Juges"],["#a","Après le jugement"],["admin-mails","Mails candidats"],["#r","Réglages"],["admin-params","Paramètres"],["admin-sauvegarde","Sauvegarde"],["admin-test","Résultat du test"]];
 
 function reglement(){
   const r = S.ref.regles || [];
