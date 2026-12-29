@@ -378,6 +378,113 @@ function logout(){
 }
 
 
+
+/* ================= CONTRÔLE DES NOTES ================= */
+const titreDe = (moy, minP) => moy == null ? null : (moy>=16 && minP>=12) ? "ex" : (moy>=14 && minP>=12) ? "ho" : (moy>=12 && minP>=9) ? "pdf" : "no";
+let CTRL = { tour:null, filtre:"alerte" };
+async function vueControle(){
+  attente("admin-controle");
+  let J, K; try { [J, K] = await Promise.all([chargerJury(), rpc("pdf_admin_controles", { p_code:S.code })]); } catch(e) { toast(e.message, true); return; }
+  const P = J.parametres || {}, num = (v, d) => { const x = Number(String(v ?? "").replace(",", ".")); return isFinite(x) && x > 0 ? x : d; };
+  const sP = num(P.seuil_ecart, 4), sJ = num(P.seuil_juge_dossier, 2), sL = num(P.seuil_limite, 0.25);
+  const tour = CTRL.tour ?? J.tour ?? 1;
+  const C = calculs(J, tour === 2 ? "t2" : "t1");
+  const juges = C.juges, nomJ = j => `${j.prenom} ${j.nom}`;
+  const ctl = {}; (K||[]).forEach(c => { if (c.t === tour) ctl[c.d] = c; });
+  const moyA = a => a.reduce((x,y)=>x+y,0)/a.length;
+  const lignes = C.dossiers.filter(d => d.verifie || juges.some(j => C.nbParJD[j.id+"|"+d.id])).map(d => {
+    const parTable = juges.filter(j => j.table != null && j.table === d.table);
+    let concernes = tour === 2 ? juges : parTable.length ? parTable : juges.filter(j => C.nbParJD[j.id+"|"+d.id]);
+    const faits = concernes.filter(j => C.valid.has(j.id+"|"+d.id));
+    const complet = concernes.length >= 2 && faits.length === concernes.length;
+    const al = [];
+    const ps = (C.photosByD[d.id] || []).slice().sort((a,b)=>a.numero-b.numero);
+    const notes = faits.map(j => ({ j, v: ps.map(p => C.pt[j.id]?.[p.id]) })).filter(x => x.v.every(v => v != null));
+    if (notes.length >= 2 && ps.length === 12) {
+      const moyJ = notes.map(x => moyA(x.v));
+      // 1. juge à l'écart sur le dossier
+      notes.forEach((x,i) => { const autres = moyJ.filter((_,k)=>k!==i), e = moyJ[i] - moyA(autres);
+        if (Math.abs(e) >= sJ) al.push({ g:"r", t:`<b>${esc(nomJ(x.j))}</b> note ce dossier <b>${fmt(Math.abs(e),1)} point${Math.abs(e)>=2?"s":""} plus ${e<0?"bas":"haut"}</b> que les autres juges (${fmt(moyJ[i],2)} contre ${fmt(moyA(autres),2)}).` }); });
+      // 2. photos avec grosse disparité
+      ps.forEach((p,k) => { const v = notes.map(x => x.v[k]), mn = Math.min(...v), mx = Math.max(...v);
+        if (mx - mn >= sP) { let pire = null, pe = 0; notes.forEach((x,i) => { const o = v.filter((_,q)=>q!==i), e = v[i] - moyA(o); if (Math.abs(e) > Math.abs(pe)) { pe = e; pire = x.j; } });
+          al.push({ g:"r", t:`Photo <b>${p.numero}</b> (${esc(SUJ27[p.numero-1]||"")}) : notes de <b>${fmt(mn,1)}</b> à <b>${fmt(mx,1)}</b>, soit ${fmt(mx-mn,1)} points d'écart. La note la plus isolée est celle de <b>${esc(nomJ(pire))}</b> (${fmt(v[notes.findIndex(x=>x.j===pire)],1)}).` }); } });
+      // 3. résultat qui dépend d'un seul juge
+      const resultat = sel => { const pm = ps.map((_,k) => moyA(sel.map(x => x.v[k]))); const m = moyA(pm); return { m, min: Math.min(...pm), t: titreDe(m, Math.min(...pm)) }; };
+      const R = resultat(notes);
+      if (notes.length >= 3) notes.forEach((x,i) => { const r = resultat(notes.filter((_,k)=>k!==i));
+        if (r.t !== R.t) al.push({ g:"r", t:`Le titre dépend de <b>${esc(nomJ(x.j))}</b> : avec sa note, ${TITRES[R.t][1]} ; sans sa note, le dossier serait <b>${TITRES[r.t][1]}</b> (${fmt(r.m,2)}/20).` }); });
+      // 4. résultat à la limite
+      [12,14,16].forEach(sv => { if (Math.abs(R.m - sv) < sL) al.push({ g:"o", t:`Moyenne de <b>${fmt(R.m,2)}</b>, à moins de ${fmt(sL,2)} point du seuil de ${sv}.` }); });
+      [9,12].forEach(sv => { if (Math.abs(R.min - sv) < sL && (sv === 9 ? R.m >= 12 : R.m >= 14)) al.push({ g:"o", t:`Photo la plus basse à <b>${fmt(R.min,2)}</b>, à moins de ${fmt(sL,2)} point de la note minimale de ${sv}.` }); });
+      // 5. photo qui bloque le titre
+      const pm = ps.map((_,k) => moyA(notes.map(x => x.v[k])));
+      if (R.m >= 12 && R.min < 9) pm.forEach((v,k) => { if (v < 9) al.push({ g:"o", t:`Photo <b>${ps[k].numero}</b> à ${fmt(v,2)} (sous 9) : le dossier n'est pas admis malgré une moyenne de ${fmt(R.m,2)}.` }); });
+      else if (R.m >= 14 && R.min < 12) pm.forEach((v,k) => { if (v < 12) al.push({ g:"o", t:`Photo <b>${ps[k].numero}</b> à ${fmt(v,2)} (sous 12) : elle empêche ${R.m>=16?"l'Excellence":"l'Honneur"} malgré une moyenne de ${fmt(R.m,2)}.` }); });
+    }
+    const c = ctl[d.id];
+    const statut = !complet ? "cours" : c?.vu ? "vu" : al.some(a => a.g === "r") ? "alerte" : al.length ? "limite" : "ok";
+    return { d, concernes, faits, complet, al, notes, ps, statut, c };
+  });
+  const n = k => lignes.filter(l => l.statut === k).length;
+  const ordre = { alerte:0, limite:1, vu:2, ok:3, cours:4 };
+  const F = CTRL.filtre;
+  const vis = lignes.filter(l => F === "tous" || l.statut === F || (F === "alerte" && l.statut === "limite")).sort((a,b) => ordre[a.statut]-ordre[b.statut] || a.d.numero-b.d.numero);
+  const pastille = { alerte:`<span class="pill ex">À regarder</span>`, limite:`<span class="pill ho">À la limite</span>`, vu:`<span class="pill st">Contrôlé</span>`, ok:`<span class="pill pdf">Cohérent</span>`, cours:`<span class="pill no">En cours</span>` };
+  const carte = l => `<div class="card ctl" data-d="${l.d.id}" style="margin-bottom:12px;border-left:6px solid ${l.statut==="alerte"?"var(--orange)":l.statut==="limite"?"var(--yellow)":l.statut==="vu"?"var(--brown)":l.statut==="ok"?"var(--teal)":"#ddd"}">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <h3 style="margin:0">Dossier ${pad(l.d.numero)}</h3>${pastille[l.statut]}
+      <span class="muted">${tour===2?"2e jugement":`Table ${l.d.table ?? "-"}`} · ${l.faits.length}/${l.concernes.length} juges ont validé${l.d.moy!=null?` · moyenne ${fmt(l.d.moy,2)}/20`:""}</span>
+      ${l.d.titre ? pillTitre(l.d.titre) : ""}${l.d.nom?`<span class="muted" style="font-size:12px">${esc(l.d.nom)}</span>`:""}
+    </div>
+    ${l.al.length ? `<ul style="margin:12px 0 0;padding-left:20px;line-height:1.6">${l.al.map(a => `<li style="color:${a.g==="r"?"#a33c12":"#7a5a00"}"><span style="color:var(--ink)">${a.t}</span></li>`).join("")}</ul>` : l.complet ? `<p class="muted" style="margin:10px 0 0">Notes cohérentes entre les juges.</p>` : `<p class="muted" style="margin:10px 0 0">Le contrôle se fait quand tous les juges ${tour===2?"":"de la table "}ont validé. En attente : ${l.concernes.filter(j=>!l.faits.includes(j)).map(nomJ).map(esc).join(", ")||"-"}.</p>`}
+    ${l.notes.length ? `<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600;color:#3d8c84">Voir les notes de chaque juge</summary><div class="detail" data-d="${l.d.id}"></div></details>` : ""}
+    ${l.complet ? `<div style="display:flex;gap:10px;align-items:flex-end;margin-top:12px;flex-wrap:wrap">
+      <textarea class="inline-in" data-note="${l.d.id}" rows="2" placeholder="Note de suivi (ce qui a été vu, décidé avec la table...)" style="flex:1;min-width:260px">${esc(l.c?.note||"")}</textarea>
+      <button class="btn sm ${l.c?.vu?"ghost":""}" data-vu="${l.d.id}" data-etat="${l.c?.vu?"0":"1"}">${l.c?.vu?"Remettre à contrôler":"Marquer comme contrôlé"}</button>
+      ${l.c?`<span class="muted" style="font-size:12px;width:100%">${l.c.vu?"Contrôlé":"Note"} par ${esc(l.c.par||"")} le ${new Date(l.c.le).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"})}</span>`:""}
+    </div>` : ""}
+  </div>`;
+  const html = `<div class="wrap">
+    <section class="hero">${motif(["var(--orange)","var(--yellow)","var(--teal)","var(--brown)"])}
+      <div class="mono muted" style="font-size:13px">Super admin · suivi du jugement</div>
+      <h2 class="display">Contrôle<br>des notes</h2>
+      <p>Dès que tous les juges ${tour===2?"":"d'une table "}ont validé un dossier, l'appli compare leurs notes et signale ce qui paraît bizarre : un juge nettement plus sévère ou plus généreux que les autres sur ce dossier (${fmt(sJ,1)} points ou plus), une photo où les notes s'écartent de ${fmt(sP,1)} points ou plus, un titre qui dépend d'un seul juge, un résultat à la limite d'un seuil. Les seuils se règlent dans Paramètres.</p>
+      <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn sm ${tour===1?"":"ghost"}" data-ctour="1">1er jugement</button><button class="btn sm ${tour===2?"":"ghost"}" data-ctour="2">2e jugement</button>
+      </div>
+    </section>
+    <div class="stats">
+      <div class="stat" style="background:var(--orange);color:#fff"><div class="k">${n("alerte")}</div><div class="l">dossiers à regarder</div></div>
+      <div class="stat" style="background:var(--yellow)"><div class="k">${n("limite")}</div><div class="l">résultats à la limite</div></div>
+      <div class="stat" style="background:var(--teal)"><div class="k">${n("ok")}</div><div class="l">dossiers cohérents</div></div>
+      <div class="stat" style="background:var(--brown);color:#fff"><div class="k">${n("vu")}</div><div class="l">dossiers contrôlés</div></div>
+      <div class="stat" style="background:#eee"><div class="k">${n("cours")}</div><div class="l">en cours de jugement</div></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px">${[["alerte","À regarder et à la limite"],["vu","Contrôlés"],["ok","Cohérents"],["cours","En cours"],["tous","Tous"]].map(([k,l]) => `<button class="btn sm ${F===k?"":"ghost"}" data-filtre="${k}">${l}</button>`).join("")}</div>
+    ${vis.length ? vis.map(carte).join("") : `<div class="card"><p class="muted" style="margin:0">${F==="alerte"?"Aucune alerte pour l'instant. Les dossiers apparaissent ici dès que leur table a fini de les juger.":"Aucun dossier dans cette catégorie."}</p></div>`}
+  </div>`;
+  $("#app").innerHTML = shell(NAV_ADMIN, "admin-controle", html); bindShell();
+  document.querySelectorAll("[data-ctour]").forEach(b => b.onclick = () => { CTRL.tour = Number(b.dataset.ctour); vueControle(); });
+  document.querySelectorAll("[data-filtre]").forEach(b => b.onclick = () => { CTRL.filtre = b.dataset.filtre; vueControle(); });
+  const parId = {}; lignes.forEach(l => parId[l.d.id] = l);
+  document.querySelectorAll("details").forEach(dt => dt.addEventListener("toggle", () => {
+    const box = dt.querySelector(".detail"); if (!dt.open || box.dataset.ok) return; box.dataset.ok = 1;
+    const l = parId[box.dataset.d], pm = l.ps.map((_,k) => moyA(l.notes.map(x => x.v[k])));
+    box.innerHTML = `<div class="scroll" style="margin-top:8px"><table><thead><tr><th>Juge</th>${l.ps.map(p=>`<th class="n" title="${esc(SUJ27[p.numero-1]||"")}">${p.numero}</th>`).join("")}<th class="n">Moyenne</th></tr></thead><tbody>
+      ${l.notes.map(x => `<tr><td style="white-space:nowrap"><b>${esc(nomJ(x.j))}</b></td>${x.v.map((v,k) => `<td class="n" style="${couleurEcart(v-pm[k])}">${fmt(v,1)}</td>`).join("")}<td class="n"><b>${fmt(moyA(x.v),2)}</b></td></tr>`).join("")}
+      <tr><td><b>Jury</b></td>${pm.map(v => `<td class="n"><b>${fmt(v,1)}</b></td>`).join("")}<td class="n"><b>${fmt(moyA(pm),2)}</b></td></tr></tbody></table></div>
+      <div class="muted" style="font-size:12px;margin-top:6px">En orange, une note plus basse que la moyenne du jury sur la photo ; en turquoise, plus haute.</div>`;
+  }));
+  document.querySelectorAll("[data-vu]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.vu, note = document.querySelector(`[data-note="${id}"]`)?.value || "";
+    try { await rpc("pdf_admin_controles", { p_code:S.code, p_action:"enregistrer", p_dossier:id, p_tour:tour, p_vu:b.dataset.etat==="1", p_note:note }); toast("Enregistré"); vueControle(); } catch(e){ toast(e.message, true); }
+  });
+  document.querySelectorAll("[data-note]").forEach(t => t.onchange = async () => {
+    const id = t.dataset.note; try { await rpc("pdf_admin_controles", { p_code:S.code, p_action:"enregistrer", p_dossier:id, p_tour:tour, p_vu:!!ctl[id]?.vu, p_note:t.value }); toast("Note enregistrée"); } catch(e){ toast(e.message, true); }
+  });
+}
+
 /* ================= TEMPS DE JUGEMENT ================= */
 const dureeTxt = s => { if (s == null || isNaN(s)) return "-"; s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), sec = s%60; return h ? `${h} h ${String(m).padStart(2,"0")}` : m ? `${m} min ${String(sec).padStart(2,"0")}` : `${sec} s`; };
 const mediane = a => { if (!a.length) return null; const b = [...a].sort((x,y)=>x-y), k = b.length>>1; return b.length%2 ? b[k] : (b[k-1]+b[k])/2; };
@@ -519,7 +626,7 @@ function navJuge(){
   if (S.session.juge.president) n.push(["vue-jury","Vue du jury"],["analyse","Analyse Claude"]);
   return n;
 }
-const NAV_ADMIN = [["#j","Jugement"],["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["admin-avancement","Avancement"],["admin-temps","Temps de jugement"],["analyse","Analyse Claude"],["admin-tour2","Deuxième jugement"],["#p","Préparation"],["admin-tables","Tables"],["admin-classer","Vérifier les dossiers"],["admin-juges","Juges"],["#a","Après le jugement"],["admin-mails","Mails candidats"],["#r","Réglages"],["admin-params","Paramètres"],["admin-sauvegarde","Sauvegarde"],["admin-test","Résultat du test"]];
+const NAV_ADMIN = [["#j","Jugement"],["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["admin-avancement","Avancement"],["admin-controle","Contrôle des notes"],["admin-temps","Temps de jugement"],["analyse","Analyse Claude"],["admin-tour2","Deuxième jugement"],["#p","Préparation"],["admin-tables","Tables"],["admin-classer","Vérifier les dossiers"],["admin-juges","Juges"],["#a","Après le jugement"],["admin-mails","Mails candidats"],["#r","Réglages"],["admin-params","Paramètres"],["admin-sauvegarde","Sauvegarde"],["admin-test","Résultat du test"]];
 
 function reglement(){
   const r = S.ref.regles || [];
@@ -540,7 +647,7 @@ function go(view, arg){
   const routes = {
     "charte": vueCharte, "juge-accueil": vueJugeAccueil, "noter": vueNoter, "vue-jury": vueJury, "analyse": vueAnalyse,
     "admin-resultats": vueResultats, "admin-avancement": vueAvancement, "admin-classer": vueClasser,
-    "admin-juges": vueJuges, "admin-params": vueParams, "admin-tables": vueTables, "admin-mails": vueMails, "admin-test": vueResultatTest, "admin-tour2": vueTour2, "admin-sauvegarde": vueSauvegarde, "admin-temps": vueTemps
+    "admin-juges": vueJuges, "admin-params": vueParams, "admin-tables": vueTables, "admin-mails": vueMails, "admin-test": vueResultatTest, "admin-tour2": vueTour2, "admin-sauvegarde": vueSauvegarde, "admin-temps": vueTemps, "admin-controle": vueControle
   };
   window.scrollTo(0,0);
   (routes[view] || vueJugeAccueil)(arg);
@@ -1414,6 +1521,10 @@ async function vueParams(){
     <div style="display:flex;gap:10px;margin:8px 0 20px"><select class="inline-in" id="sj" style="max-width:260px"><option value="2025" ${p.sujets_test==="2025"?"selected":""}>Sujets 2025 (dossiers test)</option><option value="2027" ${p.sujets_test!=="2025"?"selected":""}>Sujets 2027</option></select><button class="btn sm" data-k="sujets_test" data-i="sj">Enregistrer</button></div>
     <label><b>Seuil d'alerte « grosse disparité »</b> (écart en points sur une photo /20)</label>
     <div style="display:flex;gap:10px;margin:8px 0 0"><input class="inline-in" id="se" value="${esc(p.seuil_ecart||"4")}" style="max-width:160px"><button class="btn sm" data-k="seuil_ecart" data-i="se">Enregistrer</button></div>
+    <label style="display:block;margin-top:20px"><b>Seuil d'alerte « juge à l'écart sur un dossier »</b> (écart en points /20 entre la moyenne du juge et celle des autres juges)</label>
+    <div style="display:flex;gap:10px;margin:8px 0 0"><input class="inline-in" id="sjd" value="${esc(p.seuil_juge_dossier||"2")}" style="max-width:160px"><button class="btn sm" data-k="seuil_juge_dossier" data-i="sjd">Enregistrer</button></div>
+    <label style="display:block;margin-top:20px"><b>Marge « résultat à la limite »</b> (en points, autour des seuils 12, 14, 16 et des notes minimales 9 et 12)</label>
+    <div style="display:flex;gap:10px;margin:8px 0 0"><input class="inline-in" id="slim" value="${esc(p.seuil_limite||"0,25")}" style="max-width:160px"><button class="btn sm" data-k="seuil_limite" data-i="slim">Enregistrer</button></div>
   </div>
   <div class="card" style="max-width:640px;margin-top:18px"><h3>Sauvegardes</h3>
     <div class="sub">Tout le fonctionnement des sauvegardes est expliqué dans le menu <b>Sauvegarde</b>.</div>
