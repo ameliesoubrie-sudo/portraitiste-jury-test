@@ -377,6 +377,80 @@ function logout(){
   renderLogin();
 }
 
+
+/* ================= TEMPS DE JUGEMENT ================= */
+const dureeTxt = s => { if (s == null || isNaN(s)) return "-"; s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), sec = s%60; return h ? `${h} h ${String(m).padStart(2,"0")}` : m ? `${m} min ${String(sec).padStart(2,"0")}` : `${sec} s`; };
+const mediane = a => { if (!a.length) return null; const b = [...a].sort((x,y)=>x-y), k = b.length>>1; return b.length%2 ? b[k] : (b[k-1]+b[k])/2; };
+const moyenne = a => a.length ? a.reduce((x,y)=>x+y,0)/a.length : null;
+let TEMPS_TOUR = 1;
+async function vueTemps(){
+  attente("admin-temps");
+  let T; try { T = await rpc("pdf_admin_temps", { p_code:S.code, p_pause:10 }); } catch(e) { toast(e.message, true); return; }
+  const tour = TEMPS_TOUR;
+  const J = {}; T.juges.forEach(j => J[j.id] = j);
+  const D = {}; T.refdossiers.forEach(d => D[d.id] = d);
+  const lignes = T.dossiers.filter(x => x.t === tour && J[x.j] && D[x.d]);
+  const fini = lignes.filter(x => x.v), enCours = lignes.filter(x => !x.v);
+  const tps = fini.map(x => x.s);
+  const tableDe = x => tour === 2 ? null : D[x.d].table;
+  // par table
+  const tables = [...new Set(fini.map(tableDe).filter(t => t != null))].sort();
+  const parTable = tables.map(t => { const a = fini.filter(x => tableDe(x) === t).map(x => x.s);
+    return `<tr><td><b>Table ${t}</b></td><td class="n">${T.juges.filter(j => j.table === t).length}</td><td class="n">${a.length}</td><td class="n">${dureeTxt(moyenne(a))}</td><td class="n">${dureeTxt(mediane(a))}</td><td class="n">${dureeTxt(a.reduce((x,y)=>x+y,0))}</td></tr>`; }).join("");
+  // par juge
+  const parJuge = T.juges.map(j => { const a = fini.filter(x => x.j === j.id).map(x => x.s); const c = enCours.filter(x => x.j === j.id).length;
+    return { j, a, c, moy: moyenne(a) }; }).filter(r => r.a.length || r.c)
+    .sort((x,y) => (x.j.table ?? 9) - (y.j.table ?? 9) || (x.moy ?? 1e9) - (y.moy ?? 1e9));
+  const moyG = moyenne(tps);
+  const ecart = m => m == null || moyG == null ? "" : (m < moyG*0.7 ? ` <span class="pill ho" title="Nettement plus rapide que la moyenne">rapide</span>` : m > moyG*1.4 ? ` <span class="pill st" title="Nettement plus long que la moyenne">long</span>` : "");
+  const lignesJuges = parJuge.map(r => `<tr><td><b>${esc(r.j.nom)}</b></td><td class="n">${r.j.table ?? "-"}</td><td class="n">${r.a.length}</td><td class="n">${r.c}</td><td class="n">${dureeTxt(r.moy)}${ecart(r.moy)}</td><td class="n">${dureeTxt(mediane(r.a))}</td><td class="n">${r.a.length?dureeTxt(Math.min(...r.a)):"-"}</td><td class="n">${r.a.length?dureeTxt(Math.max(...r.a)):"-"}</td><td class="n">${dureeTxt(r.a.reduce((x,y)=>x+y,0))}</td></tr>`).join("");
+  // par photo
+  const ph = T.photos.filter(x => x.t === tour).sort((a,b) => a.n - b.n);
+  const maxP = Math.max(1, ...ph.map(x => x.s));
+  const lignesPhotos = ph.map(x => `<tr><td class="n" style="width:30px"><b>${x.n}</b></td><td>${esc(SUJ27[x.n-1]||"")}</td><td style="width:45%"><div style="height:12px;border-radius:6px;background:var(--teal);width:${Math.round(100*x.s/maxP)}%"></div></td><td class="n">${dureeTxt(x.s)}</td></tr>`).join("");
+  // par dossier
+  const parDossier = Object.values(fini.reduce((acc,x) => { (acc[x.d] ||= { d:D[x.d], a:[] }).a.push(x.s); return acc; }, {}))
+    .map(r => ({ ...r, moy: moyenne(r.a) })).sort((a,b) => b.moy - a.moy);
+  const lignesDossiers = parDossier.map(r => `<tr><td><b>${pad(r.d.numero)}</b></td><td class="n">${tour===2?"-":(r.d.table ?? "-")}</td><td class="n">${r.a.length}</td><td class="n">${dureeTxt(r.moy)}</td><td class="n">${dureeTxt(Math.min(...r.a))}</td><td class="n">${dureeTxt(Math.max(...r.a))}</td></tr>`).join("");
+  const vide = `<div class="muted" style="padding:10px 0">Pas encore de dossier terminé${tour===2?" au deuxième jugement":""}. Les temps s'affichent dès qu'un juge valide un dossier.</div>`;
+  const html = `<div class="wrap">
+    <section class="hero">${motif(["var(--teal)","var(--yellow)","var(--orange)","var(--green)"])}
+      <div class="mono muted" style="font-size:13px">Super admin · statistiques</div>
+      <h2 class="display">Temps de<br>jugement</h2>
+      <p>Chaque note, validation et commentaire d'un juge est horodaté. Le temps d'un dossier est le temps passé entre ses actions sur ce dossier ; un arrêt de plus de ${T.pause} minutes sans rien saisir compte comme une pause et n'est pas compté. Les moyennes portent sur les dossiers <b>validés définitivement</b>.</p>
+      <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <button class="btn sm ${tour===1?"":"ghost"}" data-tour="1">1er jugement</button>
+        <button class="btn sm ${tour===2?"":"ghost"}" data-tour="2">2e jugement</button>
+        <button class="btn sm ghost" id="csvTemps" style="margin-left:auto">Exporter en CSV (Excel)</button>
+      </div>
+    </section>
+    <div class="stats">
+      <div class="stat" style="background:var(--teal)"><div class="k">${fini.length}</div><div class="l">dossiers terminés (juge × dossier)</div></div>
+      <div class="stat" style="background:var(--yellow)"><div class="k" style="font-size:38px">${dureeTxt(moyG)}</div><div class="l">temps moyen par dossier</div></div>
+      <div class="stat" style="background:var(--orange);color:#fff"><div class="k" style="font-size:38px">${dureeTxt(mediane(tps))}</div><div class="l">temps médian par dossier</div></div>
+      <div class="stat" style="background:var(--green)"><div class="k" style="font-size:38px">${dureeTxt(moyG==null?null:moyG/12)}</div><div class="l">soit par photo, en moyenne</div></div>
+      <div class="stat" style="background:#eee"><div class="k" style="font-size:38px">${dureeTxt(tps.reduce((x,y)=>x+y,0))}</div><div class="l">temps cumulé de tous les juges</div></div>
+    </div>
+    ${tour===1?`<div class="card"><h3>Par table</h3><div class="sub">Temps des dossiers de chaque table.</div>${parTable?`<div class="scroll"><table><thead><tr><th>Table</th><th class="n">Juges</th><th class="n">Dossiers terminés</th><th class="n">Moyenne</th><th class="n">Médiane</th><th class="n">Total</th></tr></thead><tbody>${parTable}</tbody></table></div>`:vide}</div>`:""}
+    <div class="card"><h3>Par juge</h3><div class="sub">« rapide » : moins de 70 % du temps moyen de tous les juges ; « long » : plus de 140 %. Utile pour repérer un juge qui va trop vite ou qui a besoin d'aide.</div>
+      ${lignesJuges?`<div class="scroll"><table><thead><tr><th>Juge</th><th class="n">Table</th><th class="n">Terminés</th><th class="n">En cours</th><th class="n">Moyenne</th><th class="n">Médiane</th><th class="n">Plus rapide</th><th class="n">Plus long</th><th class="n">Total</th></tr></thead><tbody>${lignesJuges}</tbody></table></div>`:vide}</div>
+    <div class="card"><h3>Par photo</h3><div class="sub">Temps moyen passé sur chaque photo du dossier, tous juges confondus.</div>
+      ${lignesPhotos?`<table><tbody>${lignesPhotos}</tbody></table>`:vide}</div>
+    <div class="card"><h3>Par dossier</h3><div class="sub">Du plus long au plus rapide à juger.</div>
+      ${lignesDossiers?`<div class="scroll" style="max-height:520px;overflow-y:auto"><table><thead><tr><th>Dossier</th><th class="n">Table</th><th class="n">Juges</th><th class="n">Moyenne</th><th class="n">Plus rapide</th><th class="n">Plus long</th></tr></thead><tbody>${lignesDossiers}</tbody></table></div>`:vide}</div>
+  </div>`;
+  $("#app").innerHTML = shell(NAV_ADMIN, "admin-temps", html); bindShell();
+  document.querySelectorAll("[data-tour]").forEach(b => b.onclick = () => { TEMPS_TOUR = Number(b.dataset.tour); vueTemps(); });
+  $("#csvTemps").onclick = () => {
+    const q = v => `"${String(v ?? "").replace(/"/g,'""')}"`;
+    const rows = [["Juge","Table du juge","Dossier","Table du dossier","Jugement","Temps (secondes)","Temps (minutes)","Début","Fin","Validé"]];
+    T.dossiers.filter(x => J[x.j] && D[x.d]).sort((a,b) => a.t - b.t || D[a.d].numero - D[b.d].numero)
+      .forEach(x => rows.push([J[x.j].nom, J[x.j].table ?? "", pad(D[x.d].numero), D[x.d].table ?? "", x.t===2?"2e":"1er", x.s, String(Math.round(x.s/6)/10).replace(".",","), new Date(x.debut).toLocaleString("fr-FR"), new Date(x.fin).toLocaleString("fr-FR"), x.v?"oui":"non"]));
+    const blob = new Blob(["\ufeff" + rows.map(r => r.map(q).join(";")).join("\r\n")], { type:"text/csv;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "temps-jugement-portraitiste-2027.csv"; a.click();
+  };
+}
+
 /* ================= APERÇU JUGE (super admin) ================= */
 // Rien n'est enregistré : les notes et validations restent dans la page le temps de l'aperçu.
 function locApercu(id){ return S.apercu.local[id] ||= { notes:{}, pv:new Set(), com:null, valide:false }; }
@@ -445,7 +519,7 @@ function navJuge(){
   if (S.session.juge.president) n.push(["vue-jury","Vue du jury"],["analyse","Analyse Claude"]);
   return n;
 }
-const NAV_ADMIN = [["#j","Jugement"],["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["admin-avancement","Avancement"],["analyse","Analyse Claude"],["admin-tour2","Deuxième jugement"],["#p","Préparation"],["admin-tables","Tables"],["admin-classer","Vérifier les dossiers"],["admin-juges","Juges"],["#a","Après le jugement"],["admin-mails","Mails candidats"],["#r","Réglages"],["admin-params","Paramètres"],["admin-sauvegarde","Sauvegarde"],["admin-test","Résultat du test"]];
+const NAV_ADMIN = [["#j","Jugement"],["admin-resultats","Résultats"],["vue-jury","Vue du jury"],["admin-avancement","Avancement"],["admin-temps","Temps de jugement"],["analyse","Analyse Claude"],["admin-tour2","Deuxième jugement"],["#p","Préparation"],["admin-tables","Tables"],["admin-classer","Vérifier les dossiers"],["admin-juges","Juges"],["#a","Après le jugement"],["admin-mails","Mails candidats"],["#r","Réglages"],["admin-params","Paramètres"],["admin-sauvegarde","Sauvegarde"],["admin-test","Résultat du test"]];
 
 function reglement(){
   const r = S.ref.regles || [];
@@ -466,7 +540,7 @@ function go(view, arg){
   const routes = {
     "charte": vueCharte, "juge-accueil": vueJugeAccueil, "noter": vueNoter, "vue-jury": vueJury, "analyse": vueAnalyse,
     "admin-resultats": vueResultats, "admin-avancement": vueAvancement, "admin-classer": vueClasser,
-    "admin-juges": vueJuges, "admin-params": vueParams, "admin-tables": vueTables, "admin-mails": vueMails, "admin-test": vueResultatTest, "admin-tour2": vueTour2, "admin-sauvegarde": vueSauvegarde
+    "admin-juges": vueJuges, "admin-params": vueParams, "admin-tables": vueTables, "admin-mails": vueMails, "admin-test": vueResultatTest, "admin-tour2": vueTour2, "admin-sauvegarde": vueSauvegarde, "admin-temps": vueTemps
   };
   window.scrollTo(0,0);
   (routes[view] || vueJugeAccueil)(arg);
@@ -1362,7 +1436,7 @@ function vueSauvegarde(){
     </ol>
   </div>
   <div class="card" style="margin-top:18px"><h3>Ce que contient une sauvegarde</h3>
-    <div class="sub">Un fichier compressé (.json.gz) qui contient : toutes les notes, critère par critère et photo par photo, pour le 1er et le 2e jugement ; les validations des juges ; les commentaires ; les dossiers et l'ordre des photos ; la liste des juges et leurs tables ; les chartes signées ; les paramètres.<br><br>Par sécurité, il ne contient <b>ni les codes des juges ni les codes admin</b> : un fichier qui circulerait ne permet pas d'entrer dans l'appli. Les photos elles-mêmes ne sont pas dedans, elles restent dans leur propre espace de stockage.</div>
+    <div class="sub">Un fichier compressé (.json.gz) qui contient : toutes les notes, critère par critère et photo par photo, pour le 1er et le 2e jugement ; les validations des juges ; les commentaires ; l'historique horodaté des saisies (pour les temps de jugement) ; les dossiers et l'ordre des photos ; la liste des juges et leurs tables ; les chartes signées ; les paramètres.<br><br>Par sécurité, il ne contient <b>ni les codes des juges ni les codes admin</b> : un fichier qui circulerait ne permet pas d'entrer dans l'appli. Les photos elles-mêmes ne sont pas dedans, elles restent dans leur propre espace de stockage.</div>
   </div>
   <div class="card" style="margin-top:18px"><h3>En cas de problème</h3>
     <ol class="etapes">
