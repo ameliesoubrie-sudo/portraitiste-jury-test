@@ -102,26 +102,26 @@ input,select{font-family:inherit}
 .dcard.prep{opacity:.55;cursor:not-allowed}
 
 /* ---------- notation (fond blanc, tout sur un écran) ---------- */
-.room{background:#fff;color:var(--ink);height:calc(100vh - var(--toph,62px) - var(--apb,0px));min-height:600px;display:grid;grid-template-columns:minmax(0,1fr) clamp(520px,46vw,820px);overflow:hidden}
+.room{--fond:#c4c4c4;--fond2:#d2d2d2;--trait:#aeaeae;background:var(--fond);color:var(--ink);height:calc(100vh - var(--toph,62px) - var(--apb,0px));min-height:600px;display:grid;grid-template-columns:minmax(0,1fr) clamp(520px,46vw,820px);overflow:hidden}
 .stage{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0}
-.stage-top{display:flex;align-items:center;gap:12px;padding:14px 22px 8px;color:var(--muted);flex-wrap:wrap}
+.stage-top{display:flex;align-items:center;gap:12px;padding:14px 22px 8px;color:#3c3c3c;flex-wrap:wrap}
 .stage-top .display{font-size:30px;color:var(--ink)}
 .stage-img{flex:1;display:flex;align-items:center;justify-content:center;padding:4px 70px 8px;min-height:0;position:relative}
-.stage-img img{max-width:100%;max-height:100%;object-fit:contain;box-shadow:0 10px 30px rgba(0,0,0,.18);cursor:zoom-in;background:#f2f2f2;border-radius:4px}
+.stage-img img{max-width:100%;max-height:100%;object-fit:contain;box-shadow:0 10px 30px rgba(0,0,0,.25);cursor:zoom-in;background:#f2f2f2;border-radius:4px}
 .stage-img .load{position:absolute;font-family:"Space Mono",monospace;color:#999}
-.navarrow{position:absolute;top:50%;transform:translateY(-50%);width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:24px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.navarrow{position:absolute;top:50%;transform:translateY(-50%);width:46px;height:46px;border-radius:50%;border:1px solid var(--trait);background:#fff;color:var(--ink);font-size:24px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
 .navarrow:hover{background:var(--paper)}
 .navarrow.l{left:12px}.navarrow.r{right:12px}
 .strip{display:flex;gap:6px;padding:8px 22px 14px;overflow-x:auto;flex:0 0 auto}
 .tirage{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;width:min(520px,90%);aspect-ratio:3/2;border:2px dashed var(--line);border-radius:22px;color:var(--ink);text-align:center}
 .tirage .display{font-size:clamp(48px,7vw,90px);line-height:1;color:var(--orange)}
-.strip button{flex:0 0 auto;width:54px;height:54px;border-radius:10px;border:2px solid transparent;background:#ddd center/cover no-repeat;position:relative;opacity:.6}
+.strip button{flex:0 0 auto;width:54px;height:54px;border-radius:10px;border:2px solid transparent;background:#999 center/cover no-repeat;position:relative;opacity:.7}
 .strip button.on{border-color:var(--orange);opacity:1}
 .strip button.done{opacity:.95}
 .strip button.verrou{opacity:.2;cursor:not-allowed;filter:grayscale(1)}
 .strip button span{position:absolute;left:3px;bottom:3px;font-family:"Space Mono",monospace;font-size:11px;font-weight:700;color:#fff;background:rgba(0,0,0,.6);padding:1px 5px;border-radius:6px}
 .strip button.done::after{content:"";position:absolute;right:4px;top:4px;width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:0 0 0 2px #fff}
-.panel{background:var(--paper);border-left:1px solid var(--line);padding:16px 26px 16px;display:flex;flex-direction:column;min-height:0;overflow-y:auto}
+.panel{background:var(--fond2);border-left:1px solid var(--trait);padding:16px 26px 16px;display:flex;flex-direction:column;min-height:0;overflow-y:auto}
 .sujet{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
 .sujet .n{font-family:"Space Mono",monospace;color:var(--orange);font-size:13px;font-weight:700;white-space:nowrap}
 .sujet h3{font-family:"Big Shoulders Display";font-weight:800;font-size:28px;text-transform:uppercase;line-height:1;margin:2px 0 8px;color:var(--ink)}
@@ -132,7 +132,7 @@ details.consignes ul{margin:8px 0 2px;padding-left:18px;font-size:13px;line-heig
 .crits .crit{flex:0 0 auto}
 .crit{padding:8px 12px 10px;border-radius:12px;border:1.5px solid var(--line);background:#fff;transition:border-color .15s,box-shadow .15s}
 .crit.actif{border-color:var(--orange);box-shadow:0 0 0 3px rgba(224,87,34,.12)}
-.kbd-aide{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;color:var(--muted);margin:8px 0 0;line-height:1.6}
+.kbd-aide{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;color:#4a4a4a;margin:8px 0 0;line-height:1.6}
 .kbd-aide b{display:inline-block;min-width:18px;padding:0 5px;border:1px solid #ccc;border-radius:5px;color:var(--ink);background:#fff;text-align:center;font-weight:600}
 .crit .ch{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;margin-bottom:7px;color:var(--ink)}
 .crit .ch i{width:13px;height:13px;border-radius:0 0 0 100%;flex:0 0 auto}
@@ -142,11 +142,11 @@ details.consignes ul{margin:8px 0 2px;padding-left:18px;font-size:13px;line-heig
 .scale button.half{font-size:13px;color:#8a837a;font-weight:400;background:#fcfbf8}
 .scale button:hover{border-color:var(--ink)}
 .scale button.on{color:var(--ink);border-color:transparent;font-weight:700}
-.pied{display:flex;align-items:center;gap:18px;border-top:1px solid var(--line);padding-top:10px;margin-top:8px}
+.pied{display:flex;align-items:center;gap:18px;border-top:1px solid var(--trait);padding-top:10px;margin-top:8px}
 .total{display:flex;align-items:flex-end;gap:14px}
 .total .big{font-family:"Big Shoulders Display";font-weight:900;font-size:52px;line-height:.8;color:var(--ink)}
-.total .big small{font-size:22px;color:#999}
-.saved{font-size:11px;color:#999;font-family:"Space Mono",monospace}
+.total .big small{font-size:22px;color:#555}
+.saved{font-size:11px;color:#555;font-family:"Space Mono",monospace}
 .saved.ok{color:#5c8a24}.saved.ko{color:var(--orange)}
 .panel .actions{display:flex;gap:10px;flex:1}
 .panel .actions .btn{padding:14px 18px;font-size:15px}
@@ -709,7 +709,7 @@ async function vueNoter(arg){
 
           <div class="scale">${VALEURS.map(x=>`<button class="${x%1?"half":""} ${v===x?"on":""}" style="${v===x?`background:${COULEURS_CRIT[ci]}`:""}" data-c="${c.numero}" data-v="${x}" ${D.valide?"disabled":""}>${x%1?String(x).replace(".",","):x}</button>`).join("")}</div></div>`;}).join("")}</div>
         ${D.valide?"":`<div class="kbd-aide mono">Clavier : <b>←</b> <b>→</b> note (départ 2,5) · <b>↓</b>/<b>Tab</b> critère suivant · <b>↑</b> précédent · <b>Entrée</b> valider</div>`}
-        <div class="pied"><div class="total"><div><div class="mono" style="font-size:11px;color:#999">NOTE DE LA PHOTO</div><div class="big">${tot==null?"-":fmt(tot,1)}<small> /20</small></div></div></div>
+        <div class="pied"><div class="total"><div><div class="mono" style="font-size:11px;color:#4a4a4a">NOTE DE LA PHOTO</div><div class="big">${tot==null?"-":fmt(tot,1)}<small> /20</small></div></div></div>
           <div class="actions">${action}</div></div>
         <div class="saved" id="saved" style="text-align:right;margin-top:4px">${D.valide?"":"Enregistrement automatique"}</div>
       </aside></div>`;
